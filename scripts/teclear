@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""Escribe texto en la consola de una maquina virtual, tecla a tecla.
+
+Hace falta cuando una maquina no tiene red y hay que escribir algo en su
+pantalla: una credencial en el inicio de sesion, una orden en un instalador. Sin
+red no hay administracion remota ni agente, y la pantalla es la unica via.
+
+Envia pulsaciones al emulador, no caracteres, que es lo que espera el teclado
+virtual de la maquina. Traduce segun la disposicion espanola, que es la que
+tienen todas las maquinas del laboratorio.
+
+Sirve cuando la maquina aun no tiene red y la pantalla es la unica via.
+
+Uso:
+    teclear ws01 "Administrador"
+    teclear ws01 --tabulador          envia un tabulador
+    teclear ws01 --entrar             envia un retorno
+    teclear ws01 "usuario" --tabulador "clave" --entrar
+"""
+
+import subprocess
+import sys
+import time
+
+# Teclas que dan el caracter directamente, sin modificador.
+DIRECTAS = {
+    **{c: f"KEY_{c.upper()}" for c in "abcdefghijklmnopqrstuvwxyz"},
+    **{d: f"KEY_{d}" for d in "0123456789"},
+    ".": "KEY_DOT", ",": "KEY_COMMA", "-": "KEY_MINUS", " ": "KEY_SPACE",
+    "'": "KEY_APOSTROPHE", "+": "KEY_RIGHTBRACE", "<": "KEY_102ND",
+}
+
+# Caracteres que en el teclado espanol salen con la mayuscula pulsada.
+CON_MAYUSCULA = {
+    "!": "KEY_1", '"': "KEY_2", "$": "KEY_4", "%": "KEY_5", "&": "KEY_6",
+    "/": "KEY_7", "(": "KEY_8", ")": "KEY_9", "=": "KEY_0", "?": "KEY_MINUS",
+    ";": "KEY_COMMA", ":": "KEY_DOT", "_": "KEY_SLASH", ">": "KEY_102ND",
+}
+
+# Cada especial es una lista de teclas que se envian a la vez, asi que sirve
+# igual para una tecla suelta que para una combinacion.
+ESPECIALES = {
+    "--tabulador": ["KEY_TAB"],
+    "--entrar": ["KEY_ENTER"],
+    "--escape": ["KEY_ESC"],
+    "--borrar": ["KEY_BACKSPACE"],
+    "--arriba": ["KEY_UP"],
+    "--abajo": ["KEY_DOWN"],
+    "--tabulador-atras": ["KEY_LEFTSHIFT", "KEY_TAB"],
+    "--seleccionar-todo": ["KEY_LEFTCTRL", "KEY_A"],
+}
+
+
+def pulsar(maquina: str, *teclas: str) -> None:
+    subprocess.run(["virsh", "send-key", maquina, "--codeset", "linux", *teclas],
+                   capture_output=True)
+    # Tras una combinacion se espera mas. Si la siguiente pulsacion llega
+    # demasiado pronto, la maquina puede verla mientras todavia cree que el
+    # modificador sigue bajado, y el caracter se pierde. Pasa justo con una
+    # mayuscula despues de seleccionar todo.
+    time.sleep(0.35 if len(teclas) > 1 else 0.12)
+
+
+def escribir(maquina: str, texto: str) -> None:
+    for caracter in texto:
+        if caracter in DIRECTAS:
+            pulsar(maquina, DIRECTAS[caracter])
+        elif caracter.lower() in DIRECTAS and caracter.isupper():
+            pulsar(maquina, "KEY_LEFTSHIFT", DIRECTAS[caracter.lower()])
+        elif caracter in CON_MAYUSCULA:
+            pulsar(maquina, "KEY_LEFTSHIFT", CON_MAYUSCULA[caracter])
+        else:
+            sys.exit(f"No se como escribir el caracter {caracter!r} con teclado espanol")
+
+
+def main() -> int:
+    if len(sys.argv) < 3:
+        sys.exit(__doc__)
+    maquina = sys.argv[1]
+
+    for argumento in sys.argv[2:]:
+        if argumento in ESPECIALES:
+            pulsar(maquina, *ESPECIALES[argumento])
+        else:
+            escribir(maquina, argumento)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

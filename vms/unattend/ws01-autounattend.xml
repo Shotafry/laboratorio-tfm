@@ -1,0 +1,339 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Instalacion desatendida de ws01, el puesto de trabajo del laboratorio.
+
+  Windows 11 Pro, y Pro a proposito: la edicion Home no puede unirse a un
+  dominio, asi que con ella no habria puesto de trabajo que atacar ni sobre el
+  que aplicar directivas.
+
+  Windows 11 se niega a instalarse sin modulo de plataforma segura ni arranque
+  seguro, y aqui no hay ninguno de los dos: el firmware es el OVMF sin arranque
+  seguro porque su variante con arranque seguro usa el modo de gestion del
+  sistema, que KVM anidado dentro de WSL2 no soporta. La comprobacion se salta
+  desde el propio instalador escribiendo las marcas que el mismo consulta, antes
+  de que llegue a mirar el equipo.
+
+  Igual que dc01: disco SATA y tarjeta e1000e para no inyectar controladores
+  durante la instalacion.
+-->
+<unattend xmlns="urn:schemas-microsoft-com:unattend">
+
+  <settings pass="windowsPE">
+    <component name="Microsoft-Windows-International-Core-WinPE"
+               processorArchitecture="amd64"
+               publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+      <SetupUILanguage>
+        <UILanguage>es-ES</UILanguage>
+      </SetupUILanguage>
+      <InputLocale>0c0a:0000040a</InputLocale>
+      <SystemLocale>es-ES</SystemLocale>
+      <UILanguage>es-ES</UILanguage>
+      <UserLocale>es-ES</UserLocale>
+    </component>
+
+    <component name="Microsoft-Windows-Setup"
+               processorArchitecture="amd64"
+               publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+
+      <!--
+        El instalador de Windows 11 consulta esta clave antes de comprobar los
+        requisitos del equipo. Cada marca desactiva una comprobacion.
+
+        La que hace falta de verdad es la del arranque seguro, porque el firmware
+        va sin el. El modulo de plataforma segura si esta: libvirt anade uno
+        emulado de version 2.0 al declarar el perfil de Windows 11, asi que esa
+        comprobacion se pasaria igual. Las demas van por prudencia: un instalador
+        que se detiene a mitad deja la maquina sin sistema, y repetir cuesta
+        media hora.
+
+        Esto no elude ninguna licencia. Windows queda sin activar, que es lo que
+        corresponde a un laboratorio de evaluacion.
+      -->
+      <RunSynchronous>
+        <RunSynchronousCommand wcm:action="add" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <Order>1</Order>
+          <Description>Saltar comprobacion de modulo de plataforma segura</Description>
+          <Path>reg add HKLM\SYSTEM\Setup\LabConfig /v BypassTPMCheck /t REG_DWORD /d 1 /f</Path>
+        </RunSynchronousCommand>
+        <RunSynchronousCommand wcm:action="add" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <Order>2</Order>
+          <Description>Saltar comprobacion de arranque seguro</Description>
+          <Path>reg add HKLM\SYSTEM\Setup\LabConfig /v BypassSecureBootCheck /t REG_DWORD /d 1 /f</Path>
+        </RunSynchronousCommand>
+        <RunSynchronousCommand wcm:action="add" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <Order>3</Order>
+          <Description>Saltar comprobacion de memoria</Description>
+          <Path>reg add HKLM\SYSTEM\Setup\LabConfig /v BypassRAMCheck /t REG_DWORD /d 1 /f</Path>
+        </RunSynchronousCommand>
+        <RunSynchronousCommand wcm:action="add" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <Order>4</Order>
+          <Description>Saltar comprobacion de procesador</Description>
+          <Path>reg add HKLM\SYSTEM\Setup\LabConfig /v BypassCPUCheck /t REG_DWORD /d 1 /f</Path>
+        </RunSynchronousCommand>
+        <RunSynchronousCommand wcm:action="add" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <Order>5</Order>
+          <Description>Saltar comprobacion de almacenamiento</Description>
+          <Path>reg add HKLM\SYSTEM\Setup\LabConfig /v BypassStorageCheck /t REG_DWORD /d 1 /f</Path>
+        </RunSynchronousCommand>
+        <RunSynchronousCommand wcm:action="add" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <Order>6</Order>
+          <Description>Saltar comprobacion de disco</Description>
+          <Path>reg add HKLM\SYSTEM\Setup\LabConfig /v BypassDiskCheck /t REG_DWORD /d 1 /f</Path>
+        </RunSynchronousCommand>
+      </RunSynchronous>
+
+      <DiskConfiguration>
+        <WillShowUI>OnError</WillShowUI>
+        <Disk wcm:action="add" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <DiskID>0</DiskID>
+          <WillWipeDisk>true</WillWipeDisk>
+          <CreatePartitions>
+            <!-- Reparto de UEFI: sistema, reservada de Microsoft y el resto. -->
+            <CreatePartition wcm:action="add">
+              <Order>1</Order>
+              <Type>EFI</Type>
+              <Size>300</Size>
+            </CreatePartition>
+            <CreatePartition wcm:action="add">
+              <Order>2</Order>
+              <Type>MSR</Type>
+              <Size>16</Size>
+            </CreatePartition>
+            <CreatePartition wcm:action="add">
+              <Order>3</Order>
+              <Type>Primary</Type>
+              <Extend>true</Extend>
+            </CreatePartition>
+          </CreatePartitions>
+          <ModifyPartitions>
+            <ModifyPartition wcm:action="add">
+              <Order>1</Order>
+              <PartitionID>1</PartitionID>
+              <Format>FAT32</Format>
+              <Label>Sistema</Label>
+            </ModifyPartition>
+            <ModifyPartition wcm:action="add">
+              <Order>2</Order>
+              <PartitionID>2</PartitionID>
+            </ModifyPartition>
+            <ModifyPartition wcm:action="add">
+              <Order>3</Order>
+              <PartitionID>3</PartitionID>
+              <Format>NTFS</Format>
+              <Label>Windows</Label>
+              <Letter>C</Letter>
+            </ModifyPartition>
+          </ModifyPartitions>
+        </Disk>
+      </DiskConfiguration>
+
+      <ImageInstall>
+        <OSImage>
+          <InstallFrom>
+            <MetaData wcm:action="add" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+              <Key>/IMAGE/NAME</Key>
+              <Value>Windows 11 Pro</Value>
+            </MetaData>
+          </InstallFrom>
+          <InstallTo>
+            <DiskID>0</DiskID>
+            <PartitionID>3</PartitionID>
+          </InstallTo>
+          <WillShowUI>OnError</WillShowUI>
+        </OSImage>
+      </ImageInstall>
+
+      <UserData>
+        <!--
+          Clave generica de instalacion de Windows 11 Pro, publicada por
+          Microsoft para elegir edicion durante la instalacion. No activa nada:
+          el sistema queda sin activar, que es lo que corresponde a un
+          laboratorio de evaluacion.
+
+          Hace falta porque esta imagen contiene once ediciones. Sin clave, el
+          instalador se detiene a preguntar cual quiere instalarse y la
+          instalacion desatendida deja de serlo. El ISO de evaluacion de Windows
+          Server no tiene este problema porque trae una sola edicion.
+        -->
+        <ProductKey>
+          <Key>VK7JG-NPHTM-C97JM-9MPGT-3V66T</Key>
+          <WillShowUI>OnError</WillShowUI>
+        </ProductKey>
+        <AcceptEula>true</AcceptEula>
+        <FullName>Laboratorio</FullName>
+        <Organization>Laboratorio de Ciberseguridad</Organization>
+      </UserData>
+    </component>
+  </settings>
+
+  <settings pass="specialize">
+    <component name="Microsoft-Windows-Shell-Setup"
+               processorArchitecture="amd64"
+               publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+      <ComputerName>ws01</ComputerName>
+      <RegisteredOwner>Laboratorio</RegisteredOwner>
+      <RegisteredOrganization>Laboratorio de Ciberseguridad</RegisteredOrganization>
+      <TimeZone>Romance Standard Time</TimeZone>
+    </component>
+
+    <component name="Microsoft-Windows-Deployment"
+               processorArchitecture="amd64"
+               publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+      <RunSynchronous>
+        <!--
+          Windows 11 exige conexion a Internet y cuenta de Microsoft para
+          terminar la primera configuracion. El laboratorio esta aislado a
+          proposito, asi que se habilita la salida que permite continuar con una
+          cuenta local. Sin esto la maquina se queda esperando una red que nunca
+          va a tener.
+        -->
+        <RunSynchronousCommand wcm:action="add" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <Order>1</Order>
+          <Description>Permitir cuenta local sin conexion</Description>
+          <Path>reg add HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\OOBE /v BypassNRO /t REG_DWORD /d 1 /f</Path>
+        </RunSynchronousCommand>
+      </RunSynchronous>
+    </component>
+
+    <component name="Microsoft-Windows-TerminalServices-LocalSessionManager"
+               processorArchitecture="amd64"
+               publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+      <fDenyTSConnections>false</fDenyTSConnections>
+    </component>
+
+    <component name="Microsoft-Windows-TerminalServices-RDP-WinStationExtensions"
+               processorArchitecture="amd64"
+               publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+      <UserAuthentication>0</UserAuthentication>
+    </component>
+  </settings>
+
+  <settings pass="oobeSystem">
+    <component name="Microsoft-Windows-International-Core"
+               processorArchitecture="amd64"
+               publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+      <InputLocale>0c0a:0000040a</InputLocale>
+      <SystemLocale>es-ES</SystemLocale>
+      <UILanguage>es-ES</UILanguage>
+      <UserLocale>es-ES</UserLocale>
+    </component>
+
+    <component name="Microsoft-Windows-Shell-Setup"
+               processorArchitecture="amd64"
+               publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+      <OOBE>
+        <HideEULAPage>true</HideEULAPage>
+        <HideLocalAccountScreen>true</HideLocalAccountScreen>
+        <HideOEMRegistrationScreen>true</HideOEMRegistrationScreen>
+        <HideOnlineAccountScreens>true</HideOnlineAccountScreens>
+        <HideWirelessSetupInOOBE>true</HideWirelessSetupInOOBE>
+        <ProtectYourPC>3</ProtectYourPC>
+        <SkipMachineOOBE>true</SkipMachineOOBE>
+        <SkipUserOOBE>true</SkipUserOOBE>
+      </OOBE>
+
+      <!--
+        Windows 11 cliente no se comporta como Windows Server aqui. Poner la
+        contrasena del administrador integrado le asigna una clave, pero deja la
+        cuenta deshabilitada. Si el fichero de respuestas no crea ademas una
+        cuenta local, la maquina termina la instalacion sin ninguna cuenta con
+        la que iniciar sesion: la pantalla de acceso responde que la cuenta esta
+        deshabilitada, las ordenes de primer inicio no llegan a ejecutarse y el
+        equipo se queda sin direccion ni administracion remota.
+
+        Por eso se crea una cuenta local de trabajo, y la primera orden de inicio
+        activa el administrador integrado para que las dos maquinas Windows se
+        manejen igual.
+      -->
+      <UserAccounts>
+        <AdministratorPassword>
+          <Value>CyberLab.2026</Value>
+          <PlainText>true</PlainText>
+        </AdministratorPassword>
+        <LocalAccounts>
+          <LocalAccount wcm:action="add" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+            <Name>analista</Name>
+            <DisplayName>Laboratorio</DisplayName>
+            <Description>Cuenta local de administracion del laboratorio</Description>
+            <Group>Administradores</Group>
+            <Password>
+              <Value>CyberLab.2026</Value>
+              <PlainText>true</PlainText>
+            </Password>
+          </LocalAccount>
+        </LocalAccounts>
+      </UserAccounts>
+
+      <AutoLogon>
+        <Enabled>true</Enabled>
+        <Username>analista</Username>
+        <LogonCount>3</LogonCount>
+        <Password>
+          <Value>CyberLab.2026</Value>
+          <PlainText>true</PlainText>
+        </Password>
+      </AutoLogon>
+
+      <FirstLogonCommands>
+        <!-- El administrador integrado viene deshabilitado en Windows 11
+             cliente. Se activa para que dc01 y ws01 se manejen con la misma
+             cuenta y las herramientas del laboratorio no tengan que distinguir. -->
+        <SynchronousCommand wcm:action="add" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <Order>1</Order>
+          <Description>Activar el administrador integrado</Description>
+          <CommandLine>net user Administrador /active:yes</CommandLine>
+        </SynchronousCommand>
+
+        <!-- Direccion fija del segmento corporativo. El servidor de nombres es
+             dc01, porque un equipo que no resuelve los registros de servicio del
+             dominio no encuentra a quien pedirle la union. -->
+        <SynchronousCommand wcm:action="add" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <Order>2</Order>
+          <Description>Direccionamiento fijo</Description>
+          <CommandLine>powershell -NoProfile -ExecutionPolicy Bypass -Command "$a=Get-NetAdapter | Where-Object Status -eq 'Up' | Select-Object -First 1; New-NetIPAddress -InterfaceIndex $a.ifIndex -IPAddress 10.10.30.30 -PrefixLength 24 -DefaultGateway 10.10.30.1; Set-DnsClientServerAddress -InterfaceIndex $a.ifIndex -ServerAddresses 10.10.30.10"</CommandLine>
+        </SynchronousCommand>
+
+        <!-- Administracion remota. En Windows es la unica via razonable de
+             manejar la maquina, porque por la consola grafica no llega la tecla
+             de tercer nivel y las rutas salen escritas con apostrofes. -->
+        <SynchronousCommand wcm:action="add" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <Order>3</Order>
+          <Description>Administracion remota</Description>
+          <CommandLine>powershell -NoProfile -ExecutionPolicy Bypass -Command "Enable-PSRemoting -Force -SkipNetworkProfileCheck; Set-Item WSMan:\localhost\Client\TrustedHosts -Value * -Force"</CommandLine>
+        </SynchronousCommand>
+
+        <SynchronousCommand wcm:action="add" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <Order>4</Order>
+          <Description>Agente invitado de QEMU</Description>
+          <CommandLine>powershell -NoProfile -ExecutionPolicy Bypass -Command "$m=Get-ChildItem -Path (Get-PSDrive -PSProvider FileSystem).Root -Filter 'qemu-ga-x86_64.msi' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1; if ($m) { Start-Process msiexec -ArgumentList '/i',$m.FullName,'/qn','/norestart' -Wait }"</CommandLine>
+        </SynchronousCommand>
+
+        <!-- Responder al eco permite comprobar la segmentacion desde el atacante
+             sin desactivar el cortafuegos de la maquina. -->
+        <SynchronousCommand wcm:action="add" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <Order>5</Order>
+          <Description>Reglas de cortafuegos del laboratorio</Description>
+          <CommandLine>powershell -NoProfile -ExecutionPolicy Bypass -Command "Enable-NetFirewallRule -Name FPS-ICMP4-ERQ-In -ErrorAction SilentlyContinue; Enable-NetFirewallRule -DisplayGroup 'Escritorio remoto' -ErrorAction SilentlyContinue"</CommandLine>
+        </SynchronousCommand>
+
+        <!-- Otra diferencia entre Windows Server y Windows cliente: el cliente
+             viene sin permitir la ejecucion de guiones, asi que el perfil de
+             contexto del prompt no llegaria a cargarse nunca y las consolas
+             saldrian sin cabecera. -->
+        <SynchronousCommand wcm:action="add" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <Order>6</Order>
+          <Description>Permitir la ejecucion de guiones locales</Description>
+          <CommandLine>powershell -NoProfile -ExecutionPolicy Bypass -Command "Set-ExecutionPolicy RemoteSigned -Scope LocalMachine -Force"</CommandLine>
+        </SynchronousCommand>
+
+        <!-- Contexto del prompt: el nombre de la maquina y la fecha con segundos
+             quedan a la vista en cada consola. -->
+        <SynchronousCommand wcm:action="add" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <Order>7</Order>
+          <Description>Contexto del prompt</Description>
+          <CommandLine>powershell -NoProfile -ExecutionPolicy Bypass -Command "New-Item -ItemType Directory -Force C:\lab | Out-Null; Set-Content C:\lab\perfil.ps1 'function prompt { Write-Host (\"== Laboratorio == $env:COMPUTERNAME == \" + ((Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -notlike \"127.*\" } | Select-Object -First 1).IPAddress) + \" == \" + (Get-Date -Format \"ddd dd MMM yyyy HH:mm:ss\") + \" ==\") -ForegroundColor Cyan; \"PS $($executionContext.SessionState.Path.CurrentLocation)> \" }'; New-Item -ItemType Directory -Force (Split-Path $PROFILE.AllUsersAllHosts) | Out-Null; Copy-Item C:\lab\perfil.ps1 $PROFILE.AllUsersAllHosts -Force"</CommandLine>
+        </SynchronousCommand>
+      </FirstLogonCommands>
+    </component>
+  </settings>
+</unattend>

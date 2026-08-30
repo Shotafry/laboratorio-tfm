@@ -1,0 +1,8 @@
+Contenido de relleno del servidor web del laboratorio.
+
+Los ficheros de backup/, soporte/ e intranet/ estan vacios o llevan texto de
+relleno. Existen para que el listado de directorios de la configuracion sin
+endurecer tenga algo que listar: sin ficheros, nginx devuelve 404 y la
+debilidad que la configuracion dice tener no existe.
+
+Nada de aqui es informacion real ni credenciales.

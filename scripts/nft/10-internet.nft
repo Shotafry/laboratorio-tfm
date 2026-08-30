@@ -1,0 +1,40 @@
+#!/usr/sbin/nft -f
+#
+# Salida a Internet para el laboratorio. Se carga DESPUES de 00-base.nft y solo
+# durante el aprovisionamiento: instalar paquetes, sincronizar la fuente de
+# Greenbone, descargar imagenes de contenedor.
+#
+# Durante los ejercicios se retira, porque el laboratorio trabaja aislado.
+#
+# Que la salida sea una decision explicita y registrada, en lugar del estado por
+# defecto, es en si misma una medida de seguridad: ninguna maquina comprometida
+# tiene salida mientras se trabaja con ella.
+#
+# ESTE FICHERO ABRE LOS CUATRO SEGMENTOS A LA VEZ. Sirve para una instalacion
+# corta y vigilada. Para algo que dure horas, como la primera sincronizacion de
+# la fuente de vulnerabilidades, se usa la apertura por segmento:
+#
+#     lab net internet on soc      solo el segmento de vigilancia
+#     lab net internet on          los cuatro, como antes
+#
+# La diferencia importa. Abrir los cuatro durante una tarde entera deja con
+# salida al exterior a las maquinas que son vulnerables a proposito, que es
+# exactamente lo que el aislamiento existe para evitar.
+#
+# No hace flush del ruleset. Solo rellena las dos cadenas que 00-base.nft deja
+# vacias a proposito, asi que el resto de la politica no se toca.
+
+define LAB_IFS = { "br-attack", "br-dmz", "br-corp", "br-soc" }
+
+table inet lab {
+    chain salida_internet {
+        iifname $LAB_IFS oifname != $LAB_IFS accept
+    }
+}
+
+table ip lab_nat {
+    chain postrouting {
+        ip saddr { 10.10.10.0/24, 10.10.20.0/24, 10.10.30.0/24, 10.10.40.0/24 } \
+            oifname != $LAB_IFS masquerade
+    }
+}

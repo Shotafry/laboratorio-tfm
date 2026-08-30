@@ -1,0 +1,15 @@
+<!-- Segmento de monitorizacion. Recibe telemetria de todos los segmentos y puede
+     escanearlos, pero ningun segmento puede iniciar conexiones hacia el salvo en
+     los puertos del agente y de syslog. Asi la capacidad de deteccion sobrevive
+     al compromiso del resto del laboratorio. -->
+<network>
+  <name>lab-soc</name>
+  <forward mode='open'/>
+  <bridge name='br-soc' stp='off' delay='0'/>
+  <domain name='soc.cyber.lab' localOnly='yes'/>
+  <ip address='10.10.40.1' netmask='255.255.255.0'>
+    <dhcp>
+      <range start='10.10.40.100' end='10.10.40.199'/>
+    </dhcp>
+  </ip>
+</network>

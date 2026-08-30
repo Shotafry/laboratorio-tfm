@@ -1,0 +1,202 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Instalacion desatendida de dc01, el controlador de dominio del laboratorio.
+
+  Windows Setup busca un fichero llamado autounattend.xml en la raiz de
+  cualquier unidad conectada, asi que este se entrega en una imagen ISO
+  diminuta montada como segundo lector.
+
+  El disco es SATA y la tarjeta de red e1000e a proposito. Con virtio habria que
+  inyectar controladores durante la instalacion, y para lo que da de si una
+  maquina de laboratorio no compensa la complicacion. El agente de QEMU si se
+  instala despues del primer arranque, porque es la via de entrada cuando una
+  maquina se queda sin red, que ya paso una vez con Kali.
+-->
+<unattend xmlns="urn:schemas-microsoft-com:unattend">
+
+  <settings pass="windowsPE">
+    <component name="Microsoft-Windows-International-Core-WinPE"
+               processorArchitecture="amd64"
+               publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+      <SetupUILanguage>
+        <UILanguage>es-ES</UILanguage>
+      </SetupUILanguage>
+      <InputLocale>0c0a:0000040a</InputLocale>
+      <SystemLocale>es-ES</SystemLocale>
+      <UILanguage>es-ES</UILanguage>
+      <UserLocale>es-ES</UserLocale>
+    </component>
+
+    <component name="Microsoft-Windows-Setup"
+               processorArchitecture="amd64"
+               publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+      <DiskConfiguration>
+        <WillShowUI>OnError</WillShowUI>
+        <Disk wcm:action="add" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <DiskID>0</DiskID>
+          <WillWipeDisk>true</WillWipeDisk>
+          <CreatePartitions>
+            <!-- Reparto de UEFI: sistema, reservada de Microsoft y el resto. -->
+            <CreatePartition wcm:action="add">
+              <Order>1</Order>
+              <Type>EFI</Type>
+              <Size>260</Size>
+            </CreatePartition>
+            <CreatePartition wcm:action="add">
+              <Order>2</Order>
+              <Type>MSR</Type>
+              <Size>16</Size>
+            </CreatePartition>
+            <CreatePartition wcm:action="add">
+              <Order>3</Order>
+              <Type>Primary</Type>
+              <Extend>true</Extend>
+            </CreatePartition>
+          </CreatePartitions>
+          <ModifyPartitions>
+            <ModifyPartition wcm:action="add">
+              <Order>1</Order>
+              <PartitionID>1</PartitionID>
+              <Format>FAT32</Format>
+              <Label>Sistema</Label>
+            </ModifyPartition>
+            <ModifyPartition wcm:action="add">
+              <Order>2</Order>
+              <PartitionID>2</PartitionID>
+            </ModifyPartition>
+            <ModifyPartition wcm:action="add">
+              <Order>3</Order>
+              <PartitionID>3</PartitionID>
+              <Format>NTFS</Format>
+              <Label>Windows</Label>
+              <Letter>C</Letter>
+            </ModifyPartition>
+          </ModifyPartitions>
+        </Disk>
+      </DiskConfiguration>
+
+      <ImageInstall>
+        <OSImage>
+          <InstallFrom>
+            <MetaData wcm:action="add" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+              <Key>/IMAGE/NAME</Key>
+              <Value>Windows Server 2022 SERVERSTANDARD</Value>
+            </MetaData>
+          </InstallFrom>
+          <InstallTo>
+            <DiskID>0</DiskID>
+            <PartitionID>3</PartitionID>
+          </InstallTo>
+          <WillShowUI>OnError</WillShowUI>
+        </OSImage>
+      </ImageInstall>
+
+      <UserData>
+        <AcceptEula>true</AcceptEula>
+        <FullName>Laboratorio</FullName>
+        <Organization>Laboratorio de Ciberseguridad</Organization>
+      </UserData>
+    </component>
+  </settings>
+
+  <settings pass="specialize">
+    <component name="Microsoft-Windows-Shell-Setup"
+               processorArchitecture="amd64"
+               publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+      <ComputerName>dc01</ComputerName>
+      <RegisteredOwner>Laboratorio</RegisteredOwner>
+      <RegisteredOrganization>Laboratorio de Ciberseguridad</RegisteredOrganization>
+      <TimeZone>Romance Standard Time</TimeZone>
+    </component>
+
+    <component name="Microsoft-Windows-TerminalServices-LocalSessionManager"
+               processorArchitecture="amd64"
+               publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+      <fDenyTSConnections>false</fDenyTSConnections>
+    </component>
+
+    <component name="Microsoft-Windows-TerminalServices-RDP-WinStationExtensions"
+               processorArchitecture="amd64"
+               publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+      <UserAuthentication>0</UserAuthentication>
+    </component>
+  </settings>
+
+  <settings pass="oobeSystem">
+    <component name="Microsoft-Windows-International-Core"
+               processorArchitecture="amd64"
+               publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+      <InputLocale>0c0a:0000040a</InputLocale>
+      <SystemLocale>es-ES</SystemLocale>
+      <UILanguage>es-ES</UILanguage>
+      <UserLocale>es-ES</UserLocale>
+    </component>
+
+    <component name="Microsoft-Windows-Shell-Setup"
+               processorArchitecture="amd64"
+               publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+      <OOBE>
+        <HideEULAPage>true</HideEULAPage>
+        <HideLocalAccountScreen>true</HideLocalAccountScreen>
+        <HideOEMRegistrationScreen>true</HideOEMRegistrationScreen>
+        <HideOnlineAccountScreens>true</HideOnlineAccountScreens>
+        <HideWirelessSetupInOOBE>true</HideWirelessSetupInOOBE>
+        <ProtectYourPC>3</ProtectYourPC>
+        <SkipMachineOOBE>true</SkipMachineOOBE>
+        <SkipUserOOBE>true</SkipUserOOBE>
+      </OOBE>
+
+      <UserAccounts>
+        <AdministratorPassword>
+          <Value>CyberLab.2026</Value>
+          <PlainText>true</PlainText>
+        </AdministratorPassword>
+      </UserAccounts>
+
+      <AutoLogon>
+        <Enabled>true</Enabled>
+        <Username>Administrador</Username>
+        <LogonCount>2</LogonCount>
+        <Password>
+          <Value>CyberLab.2026</Value>
+          <PlainText>true</PlainText>
+        </Password>
+      </AutoLogon>
+
+      <FirstLogonCommands>
+        <!-- Direccion fija del segmento corporativo. El DNS apunta de momento al
+             cortafuegos; al promocionar el dominio pasara a apuntarse a si mismo. -->
+        <SynchronousCommand wcm:action="add" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <Order>1</Order>
+          <Description>Direccionamiento fijo</Description>
+          <CommandLine>powershell -NoProfile -ExecutionPolicy Bypass -Command "$a=Get-NetAdapter | Where-Object Status -eq 'Up' | Select-Object -First 1; New-NetIPAddress -InterfaceIndex $a.ifIndex -IPAddress 10.10.30.10 -PrefixLength 24 -DefaultGateway 10.10.30.1; Set-DnsClientServerAddress -InterfaceIndex $a.ifIndex -ServerAddresses 10.10.30.1"</CommandLine>
+        </SynchronousCommand>
+
+        <!-- El agente de QEMU permite ejecutar ordenes dentro de la maquina aunque
+             se quede sin red. La unidad del lector se busca, porque con tres
+             lectores conectados la letra no es predecible. -->
+        <SynchronousCommand wcm:action="add" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <Order>2</Order>
+          <Description>Agente invitado de QEMU</Description>
+          <CommandLine>powershell -NoProfile -ExecutionPolicy Bypass -Command "$m=Get-ChildItem -Path (Get-PSDrive -PSProvider FileSystem).Root -Filter 'qemu-ga-x86_64.msi' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1; if ($m) { Start-Process msiexec -ArgumentList '/i',$m.FullName,'/qn','/norestart' -Wait }"</CommandLine>
+        </SynchronousCommand>
+
+        <!-- Responder al eco permite comprobar la segmentacion desde el atacante
+             sin desactivar el cortafuegos de la maquina. -->
+        <SynchronousCommand wcm:action="add" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <Order>3</Order>
+          <Description>Reglas de cortafuegos del laboratorio</Description>
+          <CommandLine>powershell -NoProfile -ExecutionPolicy Bypass -Command "Enable-NetFirewallRule -Name FPS-ICMP4-ERQ-In -ErrorAction SilentlyContinue; Enable-NetFirewallRule -DisplayGroup 'Escritorio remoto' -ErrorAction SilentlyContinue"</CommandLine>
+        </SynchronousCommand>
+
+        <!-- Contexto del prompt: el nombre de la maquina y la fecha con segundos
+             quedan a la vista en el escritorio y en cada consola. -->
+        <SynchronousCommand wcm:action="add" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+          <Order>4</Order>
+          <Description>Contexto del prompt</Description>
+          <CommandLine>powershell -NoProfile -ExecutionPolicy Bypass -Command "New-Item -ItemType Directory -Force C:\lab | Out-Null; Set-Content C:\lab\perfil.ps1 'function prompt { Write-Host (\"== Laboratorio == $env:COMPUTERNAME == \" + ((Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -notlike \"127.*\" } | Select-Object -First 1).IPAddress) + \" == \" + (Get-Date -Format \"ddd dd MMM yyyy HH:mm:ss\") + \" ==\") -ForegroundColor Cyan; \"PS $($executionContext.SessionState.Path.CurrentLocation)> \" }'; New-Item -ItemType Directory -Force (Split-Path $PROFILE.AllUsersAllHosts) | Out-Null; Copy-Item C:\lab\perfil.ps1 $PROFILE.AllUsersAllHosts -Force"</CommandLine>
+        </SynchronousCommand>
+      </FirstLogonCommands>
+    </component>
+  </settings>
+</unattend>

@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+#
+# Publica un terminal de una maquina del laboratorio en el navegador.
+#
+# Da un terminal de la maquina en el navegador, sin abrir ninguna consola
+# grafica y sin depender de que la maquina tenga red. El prompt de la
+# maquina lleva su nombre y la fecha en cada orden.
+#
+#     terminal-web kali-attacker      ->  http://localhost:7910
+
+set -euo pipefail
+
+declare -A PUERTO=(
+    [kali-attacker]=7910
+    [linux-victim]=7920
+    [dc01]=7930
+    [ws01]=7940
+)
+
+MAQUINA="${1:?falta el nombre de la maquina}"
+puerto="${PUERTO[$MAQUINA]:-}"
+[[ -n "$puerto" ]] || { echo "Maquina desconocida: $MAQUINA" >&2; exit 1; }
+
+# La orden de ssh va sin opciones a proposito: el destino, el usuario y la clave
+# los resuelve /root/.ssh/config. Si se pasaran aqui, ttyd se quedaria con las
+# que coinciden con las suyas, en particular -i.
+#
+# ttyd no esta en los repositorios de Debian 13, asi que se instala como binario
+# en /usr/local/bin con la version fijada.
+exec /usr/local/bin/ttyd \
+    --port "$puerto" \
+    --interface 0.0.0.0 \
+    --writable \
+    --title-fixed "$MAQUINA" \
+    /usr/bin/ssh "$MAQUINA"

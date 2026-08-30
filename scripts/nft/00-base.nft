@@ -1,0 +1,116 @@
+#!/usr/sbin/nft -f
+#
+# Cortafuegos perimetral y entre zonas del laboratorio.
+#
+# Politica de denegacion por defecto en la cadena forward. Todo lo que no este
+# permitido de forma explicita se descarta y se registra. Los registros los
+# recoge Wazuh desde el journal del host, y son la fuente de logs de firewall
+# que es la politica del laboratorio.
+#
+# Este fichero deja el laboratorio AISLADO de Internet. Para dar salida durante
+# el aprovisionamiento se carga ademas 10-internet.nft, y se retira despues.
+
+flush ruleset
+
+define IF_ATTACK = "br-attack"
+define IF_DMZ    = "br-dmz"
+define IF_CORP   = "br-corp"
+define IF_SOC    = "br-soc"
+
+define NET_ATTACK = 10.10.10.0/24
+define NET_DMZ    = 10.10.20.0/24
+define NET_CORP   = 10.10.30.0/24
+define NET_SOC    = 10.10.40.0/24
+
+table inet lab {
+
+    # Trafico dirigido al propio host del laboratorio. Se acepta porque el host
+    # es la puerta de enlace, el servidor DHCP, el servidor NTP interno y el
+    # punto desde el que se sirven las consolas.
+    chain input {
+        type filter hook input priority filter; policy accept;
+    }
+
+    chain output {
+        type filter hook output priority filter; policy accept;
+    }
+
+    chain forward {
+        type filter hook forward priority filter; policy drop;
+
+        # Estado de conexion primero, por rendimiento y porque las respuestas
+        # de un flujo ya autorizado no deben volver a evaluarse.
+        ct state established,related accept
+        ct state invalid drop
+
+        # Salida a Internet. La cadena esta vacia mientras el laboratorio esta
+        # aislado, que es el estado por defecto, y solo se llena durante el
+        # aprovisionamiento. Al estar vacia, el salto no hace nada y la
+        # evaluacion continua con las reglas de abajo.
+        jump salida_internet
+
+        # Dentro de un mismo segmento se pasa todo, que es lo que hace un
+        # conmutador de verdad.
+        #
+        # Esta regla parece obvia y no lo era. El nucleo tiene activado el
+        # filtrado del trafico que atraviesa un puente, asi que dos maquinas del
+        # mismo segmento tampoco se hablan directamente: su trafico pasa por
+        # esta cadena y lo recoge la politica de descarte. Todas las reglas de
+        # abajo comparan una interfaz de entrada con otra distinta de salida, asi
+        # que ninguna cubria ese caso.
+        #
+        # El sintoma fue que ws01 no resolvia nombres contra dc01 estando los dos
+        # en la red corporativa. Sin esta regla, un segmento no segmenta: aisla
+        # cada maquina de todas las demas, incluidas las suyas.
+        iifname $IF_ATTACK oifname $IF_ATTACK accept
+        iifname $IF_DMZ    oifname $IF_DMZ    accept
+        iifname $IF_CORP   oifname $IF_CORP   accept
+        iifname $IF_SOC    oifname $IF_SOC    accept
+
+        # El atacante alcanza la DMZ sin restriccion. Es el vector de entrada.
+        iifname $IF_ATTACK oifname $IF_DMZ accept
+
+        # De la DMZ a la red corporativa solo los servicios que un servidor
+        # publicado necesitaria de verdad. Esto es lo que obliga a que el
+        # movimiento lateral pase por un host comprometido y no sea directo.
+        iifname $IF_DMZ oifname $IF_CORP tcp dport { 22, 53, 88, 135, 139, 389, 445, 636, 3389, 5985 } accept
+        iifname $IF_DMZ oifname $IF_CORP udp dport { 53, 88, 123, 389 } accept
+
+        # Telemetria hacia el SOC. Solo los puertos del agente Wazuh, su API y
+        # syslog. Ningun segmento puede iniciar nada mas contra la monitorizacion.
+        iifname { $IF_ATTACK, $IF_DMZ, $IF_CORP } oifname $IF_SOC tcp dport { 514, 1514, 1515, 55000 } accept
+        iifname { $IF_ATTACK, $IF_DMZ, $IF_CORP } oifname $IF_SOC udp dport 514 accept
+
+        # El SOC alcanza todo: Greenbone escanea, ZAP analiza, Caldera emula.
+        iifname $IF_SOC oifname { $IF_ATTACK, $IF_DMZ, $IF_CORP } accept
+
+        # Denegacion explicita y registrada del salto directo del atacante a la
+        # red corporativa. Va antes del registro general para que el motivo
+        # quede identificado en el log y sea correlable en el SIEM.
+        #
+        # El contador no es decoracion. Sin el, una regla de cortafuegos no se
+        # puede demostrar que haya actuado: se ve que la conexion no llego y se
+        # ve una entrada en el registro, y atar las dos cosas depende de creerse
+        # la marca de tiempo del log. Con contador, se lee antes y despues de
+        # provocar el bloqueo y la diferencia es la prueba.
+        #
+        # Y hace falta de verdad, porque la marca de tiempo que imprime `dmesg -T`
+        # esta calculada y no registrada: en este anfitrion, que hiberna entre
+        # sesiones, va dieciseis segundos por detras de la real.
+        iifname $IF_ATTACK oifname $IF_CORP counter log prefix "LAB-FW-DENY-ATACANTE-A-CORP " level warn drop
+
+        # Todo lo demas cae por politica, dejando rastro.
+        counter log prefix "LAB-FW-DENY " level warn
+    }
+
+    # Cadena de salida a Internet. Vacia = laboratorio aislado.
+    chain salida_internet {
+    }
+}
+
+# Tabla de traduccion de direcciones. Tambien vacia por defecto.
+table ip lab_nat {
+    chain postrouting {
+        type nat hook postrouting priority srcnat; policy accept;
+    }
+}

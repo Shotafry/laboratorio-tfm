@@ -1,0 +1,15 @@
+<!-- Segmento del atacante. forward mode='open' hace que libvirt cree el puente
+     pero no anada ninguna regla de cortafuegos por su cuenta: el filtrado es
+     nuestro, en nftables, y por tanto auditable y versionado. -->
+<network>
+  <name>lab-attack</name>
+  <forward mode='open'/>
+  <bridge name='br-attack' stp='off' delay='0'/>
+  <domain name='attack.cyber.lab' localOnly='yes'/>
+  <ip address='10.10.10.1' netmask='255.255.255.0'>
+    <dhcp>
+      <range start='10.10.10.100' end='10.10.10.199'/>
+      <host mac='52:54:00:10:00:10' name='kali-attacker' ip='10.10.10.10'/>
+    </dhcp>
+  </ip>
+</network>

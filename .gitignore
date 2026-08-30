@@ -1,0 +1,25 @@
+# Credenciales. Cada servicio trae su fichero de ejemplo con valores de relleno.
+.env
+*.env
+!*.env.ejemplo
+
+# Claves y certificados. Se generan en tu maquina y no salen de ella.
+*.key
+*.pem
+*/certs/
+
+# Imagenes de instalacion. Son descargas tuyas y pesan gigas.
+isos/
+*.iso
+
+# Discos de maquina virtual y volcados forenses.
+*.qcow2
+*.raw
+*.dd
+*.e01
+
+# Dependencias y ruido del sistema
+node_modules/
+Thumbs.db
+desktop.ini
+.DS_Store

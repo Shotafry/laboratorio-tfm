@@ -1,0 +1,28 @@
+# Acceso a las maquinas del laboratorio desde el host.
+#
+# Se instala en /root/.ssh/config.
+#
+# Que la clave y las opciones vivan aqui, y no en la linea de ordenes, no es
+# cosmetica: ttyd usa -i para su propia interfaz de escucha y, al permutar
+# argumentos, se quedaba con la clave destinada a ssh. El resultado era una
+# sesion que moria al instante sin explicacion visible.
+
+Host *
+    User analista
+    IdentityFile /root/.ssh/cyber_lab
+    StrictHostKeyChecking no
+    UserKnownHostsFile /dev/null
+    LogLevel ERROR
+    ServerAliveInterval 30
+
+Host kali-attacker
+    HostName 10.10.10.10
+
+Host linux-victim
+    HostName 10.10.30.20
+
+Host dc01
+    HostName 10.10.30.10
+
+Host ws01
+    HostName 10.10.30.30

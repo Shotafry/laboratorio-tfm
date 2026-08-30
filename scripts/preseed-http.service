@@ -1,0 +1,27 @@
+# Sirve los ficheros de instalacion desatendida a los instaladores de las
+# maquinas virtuales durante el aprovisionamiento.
+#
+# Escucha en todas las interfaces porque las cuatro redes del laboratorio lo
+# necesitan y porque asi no falla si un puente todavia no esta levantado. El
+# cortafuegos ya impide que sea alcanzable desde fuera del laboratorio.
+#
+# Se instala en /etc/systemd/system/ y se activa solo durante las instalaciones:
+#     systemctl start preseed-http
+#     systemctl stop preseed-http
+
+[Unit]
+Description=Servidor de ficheros de instalacion desatendida del laboratorio
+After=network.target
+
+[Service]
+Type=exec
+WorkingDirectory=/srv/preseed
+ExecStart=/usr/bin/python3 -m http.server 8000 --bind 0.0.0.0
+# Restart=always y no on-failure: al cerrarse una sesion de WSL, systemd recibe
+# una peticion de parada limpia del servicio, que con on-failure no se reintenta
+# y deja las instalaciones sin servidor de preseed a mitad.
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

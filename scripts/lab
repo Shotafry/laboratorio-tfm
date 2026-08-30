@@ -1,0 +1,530 @@
+#!/usr/bin/env bash
+#
+# Gestor del laboratorio.
+#
+# Punto de entrada unico para levantar, parar, pausar y comprobar el laboratorio.
+# Se ejecuta dentro de la distro cyber-lab.
+#
+#   lab up <perfil>       levanta un perfil de trabajo
+#   lab down              para todo de forma ordenada
+#   lab status            estado de redes, cortafuegos, maquinas y reloj
+#   lab pause             guarda el estado antes de hibernar el portatil
+#   lab resume            restaura y verifica que el reloj no se ha desviado
+#   lab net internet on|off
+#   lab snapshot crear|listar|volver <nombre>
+#   lab console <maquina>
+#
+# Perfiles: recon, exploit, devsecops, soc, gobierno
+
+set -uo pipefail
+
+LAB_DIR="/opt/cyber-lab"
+NFT_DIR="$LAB_DIR/scripts/nft"
+REDES=(lab-attack lab-dmz lab-corp lab-soc)
+DERIVA_MAXIMA=2.0
+
+# Maquinas por perfil.
+#
+# El de reconocimiento nacio con la atacante sola, porque se penso para la fase
+# pasiva. Pero el reconocimiento activo necesita objetivos encendidos: sin ellos
+# un escaneo devuelve una red vacia, que no demuestra nada. Se le anaden las dos
+# victimas y se dejan fuera las maquinas Windows, que son 8 GB y no entran en
+# juego hasta el movimiento lateral.
+#
+# El de explotacion si las levanta todas, que es cuando hacen falta.
+declare -A VMS_PERFIL=(
+    [recon]="kali-attacker metasploitable2 linux-victim"
+    [exploit]="kali-attacker metasploitable2 linux-victim dc01 ws01"
+    [devsecops]=""
+    # El de operaciones nacio con las dos maquinas Windows dentro, pensando en
+    # que el centro de operaciones vigila el dominio. En la practica ningun
+    # ejercicio del centro de operaciones las usa, y son 16 GB que hacen falta en otro sitio:
+    # el nucleo del anfitrion se quedo sin memoria a mitad de un simulacro y
+    # mato de golpe las cinco maquinas.
+    #
+    # Lo que si hace falta es la maquina de la zona desmilitarizada, porque el
+    # atacante llega a la red corporativa pivotando desde ella y sin ella el
+    # simulacro no puede empezar.
+    [soc]="kali-attacker metasploitable2 linux-victim"
+    [gobierno]=""
+)
+
+rojo()  { printf '\033[31m%s\033[0m\n' "$*"; }
+verde() { printf '\033[32m%s\033[0m\n' "$*"; }
+ambar() { printf '\033[33m%s\033[0m\n' "$*"; }
+titulo(){ printf '\n\033[1m%s\033[0m\n' "$*"; }
+
+necesita_root() {
+    if [[ $EUID -ne 0 ]]; then
+        exec sudo -E "$0" "$@"
+    fi
+}
+
+# --- red y cortafuegos ---------------------------------------------------
+
+redes_arriba() {
+    for r in "${REDES[@]}"; do
+        virsh net-info "$r" >/dev/null 2>&1 || { rojo "  falta la red $r"; continue; }
+        if virsh net-list --name 2>/dev/null | grep -qx "$r"; then
+            echo "  $r ya activa"
+            continue
+        fi
+        if virsh net-start "$r" >/dev/null 2>&1; then
+            verde "  $r arrancada"
+            continue
+        fi
+        # Cuando WSL reinicia la distro, el puente puede sobrevivir sin que
+        # libvirt lo sepa, y entonces net-start falla con "already in use".
+        # Se retira el puente huerfano y se vuelve a intentar.
+        local br="br-${r#lab-}"
+        if ip link show "$br" >/dev/null 2>&1; then
+            ambar "  $r: puente $br huerfano, se retira"
+            ip link set "$br" down 2>/dev/null
+            ip link del "$br" 2>/dev/null
+        fi
+        if virsh net-start "$r" >/dev/null 2>&1; then
+            verde "  $r arrancada tras limpiar el puente"
+        else
+            rojo "  $r no arranca: $(virsh net-start "$r" 2>&1 | tail -1)"
+        fi
+    done
+}
+
+firewall_cargar() {
+    nft -f "$NFT_DIR/00-base.nft" && echo "  cortafuegos cargado, laboratorio aislado"
+}
+
+firewall_cargado() {
+    nft list table inet lab >/dev/null 2>&1
+}
+
+internet_activo() {
+    [[ -n "$(nft -a list chain inet lab salida_internet 2>/dev/null | grep -c 'accept')" ]] \
+        && nft list chain inet lab salida_internet 2>/dev/null | grep -q accept
+}
+
+# Sin argumento abre los cuatro segmentos. Con el nombre de un segmento abre
+# solo ese, que es lo que hace falta cuando algo tiene que descargar durante
+# horas: no hay razon para que las maquinas vulnerables tengan salida mientras
+# el escaner de vulnerabilidades sincroniza su fuente.
+internet_on() {
+    firewall_cargado || firewall_cargar
+
+    local segmento="${1:-}"
+    if [[ -z "$segmento" ]]; then
+        nft -f "$NFT_DIR/10-internet.nft" \
+            && ambar "  salida a Internet ACTIVADA para los cuatro segmentos (solo para aprovisionar)"
+        return
+    fi
+
+    declare -A PUENTE=( [attack]=br-attack [dmz]=br-dmz [corp]=br-corp [soc]=br-soc )
+    declare -A RED=( [attack]=10.10.10.0/24 [dmz]=10.10.20.0/24 [corp]=10.10.30.0/24 [soc]=10.10.40.0/24 )
+
+    if [[ -z "${PUENTE[$segmento]:-}" ]]; then
+        rojo "  segmento desconocido: $segmento. Son attack, dmz, corp o soc"
+        return 1
+    fi
+
+    # Se anaden reglas a las cadenas que 00-base.nft deja vacias, sin tocar el
+    # resto de la politica y sin borrar lo que ya hubiera abierto.
+    nft add rule inet lab salida_internet \
+        iifname "${PUENTE[$segmento]}" oifname != { br-attack, br-dmz, br-corp, br-soc } accept
+    nft add rule ip lab_nat postrouting \
+        ip saddr "${RED[$segmento]}" oifname != { br-attack, br-dmz, br-corp, br-soc } masquerade \
+        && ambar "  salida a Internet ACTIVADA solo para el segmento $segmento"
+}
+
+internet_off() {
+    nft flush chain inet lab salida_internet 2>/dev/null
+    nft flush chain ip lab_nat postrouting 2>/dev/null
+    verde "  salida a Internet desactivada, laboratorio aislado"
+}
+
+# --- reloj ---------------------------------------------------------------
+
+deriva_reloj() {
+    chronyc tracking 2>/dev/null | awk '/System time/ {print $4}'
+}
+
+reloj_ok() {
+    local d; d=$(deriva_reloj)
+    [[ -z "$d" ]] && return 1
+    awk -v d="$d" -v m="$DERIVA_MAXIMA" 'BEGIN{exit !(d<m)}'
+}
+
+# El reloj del anfitrion no dice nada del de las maquinas. El 16 de agosto de
+# 2026 la maquina atacante iba quince horas atrasada mientras su propio chrony
+# se declaraba sincronizado con un desfase de dos diezmilesimas: su estado
+# interno venia de antes y todavia no habia vuelto a preguntar la hora. El
+# anfitrion estaba en hora y el indicador daba verde.
+#
+# Por eso se compara maquina a maquina contra el anfitrion, y se corrige. Sin
+# esto, los eventos de dos maquinas dejan de poder ordenarse entre si, y la
+# correlacion del sistema de eventos deja de significar nada.
+# Mide el desfase de una maquina contra el anfitrion, en segundos y en valor
+# absoluto. Imprime la cifra, o nada si la maquina no contesta.
+desfase_maquina() {
+    local m="$1" antes despues epoca centro d
+    # La hora del anfitrion se toma antes y despues de preguntar, y se compara
+    # contra el punto medio. Consultar una maquina tarda segundos, y sin esto
+    # esa latencia se contaria como desviacion del reloj.
+    antes=$(date +%s)
+    case "$m" in
+        # En Windows se pide la marca UTC explicita. Las conversiones a
+        # segundos que pasan por la hora local devuelven el huso como
+        # desviacion, y en verano son dos horas de mentira.
+        dc01|ws01) epoca=$(win-exec "$m" '[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()' 2>/dev/null | tr -d '\r' | grep -E '^[0-9]+$' | head -1) ;;
+        *)         epoca=$(vm-exec "$m" 'date -u +%s' 2>/dev/null | tr -d '\r' | grep -E '^[0-9]+$' | head -1) ;;
+    esac
+    despues=$(date +%s)
+    [[ -n "$epoca" ]] || return 1
+    centro=$(( (antes + despues) / 2 ))
+    d=$(( centro - epoca ))
+    printf '%s' "${d#-}"
+}
+
+relojes_maquinas() {
+    local corregir="${1:-no}"
+    local m desfase resto
+
+    for m in $(virsh list --name 2>/dev/null | grep -v '^$'); do
+        if ! desfase=$(desfase_maquina "$m"); then
+            ambar "  $m: no responde, reloj sin comprobar"
+            continue
+        fi
+
+        # El margen absorbe la latencia de la consulta, que en una maquina
+        # Windows por administracion remota pasa de un segundo con facilidad.
+        if (( desfase <= 5 )); then
+            verde "  $m: en hora"
+            continue
+        fi
+
+        if [[ "$corregir" != "corregir" ]]; then
+            rojo "  $m: ${desfase}s de desviacion. Corrigelo antes de trabajar con esa maquina"
+            continue
+        fi
+
+        case "$m" in
+            dc01|ws01) win-exec "$m" 'w32tm /resync /force' >/dev/null 2>&1 ;;
+            *)         vm-exec "$m" 'systemctl restart chrony; sleep 6; chronyc -a makestep' >/dev/null 2>&1 ;;
+        esac
+
+        # Se vuelve a medir. Antes esta rama anunciaba "resincronizada" con solo
+        # haber lanzado la orden, y el 22 de agosto de 2026 eso oculto cinco dias
+        # y medio de atraso en la maquina atacante: chrony reiniciaba, makestep
+        # devolvia "200 OK" y no habia una sola fuente alcanzable, porque su
+        # unica lista era la publica de Debian y el laboratorio esta aislado. La
+        # orden se ejecuto, la correccion no ocurrio, y el indicador daba ambar.
+        if ! resto=$(desfase_maquina "$m"); then
+            rojo "  $m: iba ${desfase}s desviada y ahora no responde. Sin comprobar"
+        elif (( resto <= 5 )); then
+            ambar "  $m: iba ${desfase}s desviada, corregida y comprobada"
+        else
+            rojo "  $m: iba ${desfase}s desviada y sigue a ${resto}s tras corregir." \
+                 "Comprueba que tenga una fuente de hora alcanzable"
+        fi
+    done
+}
+
+reloj_sincronizar() {
+    chronyc makestep >/dev/null 2>&1
+    sleep 2
+    for vm in $(virsh list --name 2>/dev/null); do
+        virsh domtime --sync "$vm" >/dev/null 2>&1 && echo "  hora sincronizada en $vm"
+    done
+}
+
+# --- maquinas virtuales --------------------------------------------------
+
+vm_existe() { virsh dominfo "$1" >/dev/null 2>&1; }
+
+vms_levantar() {
+    local perfil="$1"
+    for vm in ${VMS_PERFIL[$perfil]:-}; do
+        if ! vm_existe "$vm"; then ambar "  $vm todavia no existe"; continue; fi
+        if virsh list --name | grep -qx "$vm"; then echo "  $vm ya estaba arrancada"; continue; fi
+        virsh start "$vm" >/dev/null && verde "  $vm arrancada"
+    done
+}
+
+vms_parar() {
+    for vm in $(virsh list --name 2>/dev/null); do
+        virsh shutdown "$vm" >/dev/null 2>&1 && echo "  apagando $vm"
+    done
+    local espera=0
+    while [[ -n "$(virsh list --name 2>/dev/null | tr -d '[:space:]')" && $espera -lt 60 ]]; do
+        sleep 3; espera=$((espera+3))
+    done
+    for vm in $(virsh list --name 2>/dev/null); do
+        ambar "  $vm no respondio, apagado forzado"
+        virsh destroy "$vm" >/dev/null 2>&1
+    done
+}
+
+# --- contenedores --------------------------------------------------------
+
+compose() {
+    local perfil="$1"; shift
+    [[ -f "$LAB_DIR/docker/docker-compose.yml" ]] || return 0
+    docker compose -f "$LAB_DIR/docker/docker-compose.yml" --profile "$perfil" "$@"
+}
+
+# El sistema de gestion de eventos vive en su propio compose, como el escaner de
+# vulnerabilidades y el servidor de identidades, porque tiene sus certificados y
+# sus credenciales. Solo se levanta con el perfil del centro de operaciones: son
+# tres contenedores y unos cinco gigas, y en los demas perfiles no hace nada.
+#
+# Si no estan los certificados, no se intenta arrancar y se dice por que. Sin
+# ellos el indexador arranca, se queda sin poder abrir su puerto y el manager
+# espera indefinidamente, que es una hora perdida buscando en el sitio
+# equivocado.
+eventos() {
+    local accion="$1"
+    local dir="$LAB_DIR/docker/wazuh"
+    [[ -f "$dir/docker-compose.yml" ]] || return 0
+
+    if [[ "$accion" == "up" ]]; then
+        if [[ ! -f "$dir/config/wazuh_indexer_ssl_certs/root-ca.pem" ]]; then
+            ambar "  gestion de eventos sin arrancar: faltan los certificados"
+            echo   "    se emiten una vez, y ese paso necesita Internet:"
+            echo   "    lab net internet on; cd $dir && docker compose -f generar-certificados.yml run --rm generador"
+            return 0
+        fi
+        if [[ ! -f "$dir/.env" ]]; then
+            ambar "  gestion de eventos sin arrancar: falta .env"
+            echo   "    se genera con proteccion/credenciales-wazuh.sh"
+            return 0
+        fi
+        if docker compose --project-directory "$dir" -f "$dir/docker-compose.yml" up -d >/dev/null 2>&1; then
+            verde "  gestion de eventos arrancada"
+        else
+            rojo "  la gestion de eventos no arranco"
+            return 0
+        fi
+
+        # El envio del archivo al indice hay que volver a activarlo en cada
+        # arranque, porque el punto de entrada de la imagen reescribe la
+        # configuracion del remitente. Sin esto el fichero de archivo crece y el
+        # indice sobre el que se caza no existe, asi que toda consulta de caza
+        # devuelve vacio y ese vacio se lee como que no hay nada que encontrar.
+        if bash "$LAB_DIR/soc/activar-archivo-en-el-indice.sh" >/dev/null 2>&1; then
+            verde "  archivo de eventos llegando al indice"
+        else
+            ambar "  el archivo de eventos no llega al indice, la caza no tiene datos"
+            echo   "    detalle: bash $LAB_DIR/soc/activar-archivo-en-el-indice.sh"
+        fi
+    else
+        docker compose --project-directory "$dir" -f "$dir/docker-compose.yml" stop >/dev/null 2>&1
+    fi
+}
+
+# --- ordenes -------------------------------------------------------------
+
+cmd_up() {
+    local perfil="${1:-}"
+    if [[ -z "$perfil" || -z "${VMS_PERFIL[$perfil]+x}" ]]; then
+        rojo "Perfil no valido. Disponibles: ${!VMS_PERFIL[*]}"; exit 1
+    fi
+    titulo "Levantando el perfil $perfil"
+    echo "Redes:";     redes_arriba
+    echo "Cortafuegos:"; firewall_cargar
+    echo "Maquinas:";  vms_levantar "$perfil"
+    echo "Servicios:"; compose "$perfil" up -d 2>/dev/null && verde "  contenedores del perfil arrancados" || echo "  sin contenedores definidos todavia"
+    [[ "$perfil" == "soc" ]] && eventos up
+
+    # Una maquina recien arrancada puede traer la hora mal, y su servicio de
+    # hora tarda en darse cuenta. Se comprueba y se corrige aqui, antes de que
+    # nada quede registrado con una hora que no es.
+    echo "Relojes:"
+    relojes_maquinas corregir
+    cmd_status
+}
+
+cmd_down() {
+    titulo "Parando el laboratorio"
+    echo "Maquinas:"; vms_parar
+    echo "Servicios:"; docker ps -q 2>/dev/null | xargs -r docker stop >/dev/null 2>&1 && echo "  contenedores parados"
+    verde "Laboratorio parado. Las redes y el cortafuegos siguen definidos."
+}
+
+cmd_pause() {
+    titulo "Guardando el estado antes de hibernar"
+    for vm in $(virsh list --name 2>/dev/null); do
+        virsh managedsave "$vm" >/dev/null 2>&1 && verde "  $vm guardada en disco" || rojo "  fallo al guardar $vm"
+    done
+    docker ps -q 2>/dev/null | xargs -r docker stop >/dev/null 2>&1 && echo "  contenedores parados"
+    verde "Listo. Puedes cerrar el portatil."
+}
+
+cmd_resume() {
+    titulo "Reanudando el laboratorio"
+    echo "Reloj:"
+    reloj_sincronizar
+    local d; d=$(deriva_reloj)
+    if reloj_ok; then
+        verde "  deriva de ${d}s, dentro del margen"
+    else
+        rojo "  DERIVA DE ${d}s FUERA DE MARGEN"
+        rojo "  Corrigelo antes de seguir: con los relojes desviados, la correlacion de eventos no vale."
+        exit 1
+    fi
+    echo "Redes:"; redes_arriba
+    firewall_cargado || { echo "Cortafuegos:"; firewall_cargar; }
+    for vm in $(virsh list --all --name 2>/dev/null); do
+        if virsh dominfo "$vm" 2>/dev/null | grep -q "Managed save:.*yes"; then
+            virsh start "$vm" >/dev/null && verde "  $vm restaurada"
+        fi
+    done
+    cmd_status
+}
+
+cmd_status() {
+    titulo "Estado del laboratorio"
+
+    echo "Redes:"
+    for r in "${REDES[@]}"; do
+        if virsh net-list --name 2>/dev/null | grep -qx "$r"; then verde "  $r activa"; else rojo "  $r parada"; fi
+    done
+
+    echo "Cortafuegos:"
+    if firewall_cargado; then
+        local pol; pol=$(nft list chain inet lab forward 2>/dev/null | awk '/policy/ {print $NF}' | tr -d ';')
+        if [[ "$pol" == "drop" ]]; then verde "  politica forward: drop (denegacion por defecto)"
+        else rojo "  politica forward: $pol (NO es denegacion por defecto)"; fi
+        local caidos; caidos=$(nft list chain inet lab forward 2>/dev/null | grep -c 'log prefix')
+        echo "  reglas de registro activas: $caidos"
+    else
+        rojo "  no cargado"
+    fi
+
+    # El aislamiento solo se puede afirmar si la tabla existe. Sin ella la
+    # consulta falla y el chequeo ingenuo daba verde, que es justo lo contrario
+    # de la realidad: puentes arriba, reenvio activo y ninguna politica.
+    echo "Aislamiento:"
+    if ! firewall_cargado; then
+        rojo "  INDETERMINADO: sin cortafuegos no hay politica que aisle nada"
+    elif nft list chain inet lab salida_internet 2>/dev/null | grep -q accept; then
+        # Se dice por donde sale, no solo que sale. Un aviso que no distingue
+        # entre un segmento abierto y los cuatro no sirve para decidir nada.
+        #
+        # Solo cuenta lo que hay entre iifname y oifname. Una regla nombra los
+        # cuatro puentes tambien en su lista de exclusion, asi que buscar br-*
+        # en la linea entera devuelve siempre los cuatro y el aviso queda
+        # inservible justo cuando mas informacion hace falta.
+        abiertos=$(nft list chain inet lab salida_internet 2>/dev/null \
+            | sed -n 's/.*iifname \(.*\) oifname.*/\1/p' \
+            | grep -o 'br-[a-z]*' | sort -u | tr '\n' ' ')
+        ambar "  salida a Internet ACTIVA por: ${abiertos:-ningun puente identificado}"
+    else
+        verde "  aislado del exterior"
+    fi
+
+    echo "Reloj:"
+    local d; d=$(deriva_reloj)
+    if [[ -z "$d" ]]; then ambar "  chrony sin datos todavia"
+    elif reloj_ok; then verde "  deriva ${d}s"
+    else rojo "  deriva ${d}s FUERA DE MARGEN"; fi
+    echo "  hora del laboratorio: $(date '+%Y-%m-%d %H:%M:%S %Z')"
+
+    # El del anfitrion no basta. Una maquina puede ir horas desviada con su
+    # propio servicio de hora declarandose sincronizado.
+    echo "Relojes de las maquinas:"
+    if [[ -z "$(virsh list --name 2>/dev/null | grep -v '^$')" ]]; then
+        echo "  ninguna encendida"
+    else
+        relojes_maquinas
+    fi
+
+    echo "Maquinas:"
+    local hay=0
+    while read -r _ nombre estado; do
+        [[ -z "${nombre:-}" ]] && continue
+        hay=1
+        if [[ "$estado" == "running" ]]; then verde "  $nombre: en ejecucion"; else echo "  $nombre: $estado"; fi
+    done < <(virsh list --all 2>/dev/null | tail -n +3)
+    [[ $hay -eq 0 ]] && echo "  ninguna definida todavia"
+
+    echo "Contenedores:"
+    local n; n=$(docker ps -q 2>/dev/null | wc -l)
+    if [[ "$n" -gt 0 ]]; then
+        docker ps --format '  {{.Names}}: {{.Status}}' 2>/dev/null
+    else
+        echo "  ninguno en ejecucion"
+    fi
+    echo ""
+}
+
+cmd_net() {
+    case "${1:-}" in
+        internet)
+            case "${2:-}" in
+                on)  internet_on "${3:-}" ;;
+                off) internet_off ;;
+                *)   rojo "Uso: lab net internet on [segmento] | off"; exit 1 ;;
+            esac ;;
+        *) rojo "Uso: lab net internet on [segmento] | off"; exit 1 ;;
+    esac
+}
+
+cmd_snapshot() {
+    case "${1:-}" in
+        crear)
+            local nombre="${2:?falta el nombre del snapshot}"
+            for vm in $(virsh list --all --name 2>/dev/null); do
+                [[ -z "$vm" ]] && continue
+                virsh snapshot-create-as "$vm" "$nombre" --atomic >/dev/null 2>&1 \
+                    && verde "  $vm: snapshot $nombre" || rojo "  $vm: fallo"
+            done ;;
+        listar)
+            for vm in $(virsh list --all --name 2>/dev/null); do
+                [[ -z "$vm" ]] && continue
+                echo "$vm:"; virsh snapshot-list "$vm" 2>/dev/null | tail -n +3
+            done ;;
+        volver)
+            local nombre="${2:?falta el nombre del snapshot}"
+            for vm in $(virsh list --all --name 2>/dev/null); do
+                [[ -z "$vm" ]] && continue
+                virsh snapshot-revert "$vm" "$nombre" >/dev/null 2>&1 \
+                    && verde "  $vm devuelta a $nombre" || rojo "  $vm: fallo"
+            done ;;
+        *) rojo "Uso: lab snapshot crear|listar|volver <nombre>"; exit 1 ;;
+    esac
+}
+
+cmd_console() {
+    local vm="${1:?falta la maquina}"
+    vm_existe "$vm" || { rojo "La maquina $vm no existe"; exit 1; }
+    virsh domdisplay "$vm" 2>/dev/null || echo "Sin consola grafica. Usa: virsh console $vm"
+}
+
+uso() {
+    cat <<'EOF'
+Gestor del laboratorio
+
+  lab up <perfil>              recon | exploit | devsecops | soc | gobierno
+  lab down                     para maquinas y contenedores
+  lab status                   redes, cortafuegos, aislamiento, reloj, maquinas
+  lab pause                    guarda el estado antes de hibernar el portatil
+  lab resume                   restaura y verifica la deriva de reloj
+  lab net internet on          salida al exterior por los cuatro segmentos
+  lab net internet on <seg>    solo por uno: attack, dmz, corp o soc
+  lab net internet off         cierra la salida por completo
+  lab snapshot crear|listar|volver <nombre>
+  lab console <maquina>
+EOF
+}
+
+necesita_root "$@"
+
+case "${1:-}" in
+    up)       shift; cmd_up "$@" ;;
+    down)     cmd_down ;;
+    status)   cmd_status ;;
+    pause)    cmd_pause ;;
+    resume)   cmd_resume ;;
+    net)      shift; cmd_net "$@" ;;
+    snapshot) shift; cmd_snapshot "$@" ;;
+    console)  shift; cmd_console "$@" ;;
+    *)        uso ;;
+esac

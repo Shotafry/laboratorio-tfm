@@ -1,0 +1,80 @@
+<!-- Pagina de destino de la simulacion.
+     Pide usuario y contrasena porque el dato que interesa medir es cuantos
+     llegan a enviarlos, que es un escalon distinto de hacer clic. Gophish las
+     registra con capture_credentials.
+
+     Al enviar, la pagina descubre el aviso: quien ha llegado hasta aqui se
+     lleva la explicacion en el momento, que es lo unico que hace util a una
+     simulacion de concienciacion. Sin ese aviso el ejercicio solo produce una
+     estadistica.
+
+     Ninguna credencial recogida aqui pertenece a nadie: los destinatarios son
+     cuentas ficticias del laboratorio. -->
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Renovación de contraseña</title>
+<style>
+  body{font-family:Arial,Helvetica,sans-serif;background:#f3f4f6;margin:0;padding:48px 16px;color:#1f2937}
+  .caja{max-width:380px;margin:0 auto;background:#fff;border-radius:8px;padding:28px;box-shadow:0 1px 4px rgba(0,0,0,.12)}
+  h1{font-size:18px;margin:0 0 4px;border-bottom:3px solid #06b6d4;padding-bottom:8px}
+  p.sub{color:#6b7280;font-size:12px;margin:0 0 20px}
+  label{display:block;font-size:13px;margin:14px 0 4px}
+  input{width:100%;padding:9px;border:1px solid #d1d5db;border-radius:4px;box-sizing:border-box;font-size:14px}
+  button{width:100%;margin-top:20px;padding:11px;background:#06b6d4;color:#fff;border:0;border-radius:4px;font-size:14px;font-weight:bold;cursor:pointer}
+  #aviso{display:none;max-width:520px;margin:0 auto;background:#fff;border-left:5px solid #b45309;border-radius:6px;padding:24px;box-shadow:0 1px 4px rgba(0,0,0,.12)}
+  #aviso h2{font-size:17px;margin:0 0 12px}
+  #aviso li{margin-bottom:7px;font-size:14px}
+</style>
+</head>
+<body>
+
+<div class="caja" id="formulario">
+  <h1>Servicios Internos LAB-INTERNO</h1>
+  <p class="sub">Renovación de contraseña corporativa</p>
+  <form method="POST">
+    <label for="username">Usuario</label>
+    <input type="text" id="username" name="username" autocomplete="off">
+    <label for="password">Contraseña actual</label>
+    <input type="password" id="password" name="password" autocomplete="off">
+    <button type="submit">Continuar</button>
+  </form>
+</div>
+
+<div id="aviso">
+  <h2>Este correo era una simulación de phishing</h2>
+  <p>No ha pasado nada: esto es un ejercicio del laboratorio y las credenciales
+  que acabas de escribir no valen para entrar en ningún sitio. Si el mensaje
+  hubiese sido real, ahora las tendría otra persona.</p>
+  <p><strong>Qué tenía el correo que debería haber levantado la sospecha:</strong></p>
+  <ul>
+    <li>Un plazo de horas y una amenaza de bloqueo. La urgencia es el mecanismo,
+    no un detalle del mensaje.</li>
+    <li>El texto del enlace anunciaba un dominio interno y el enlace llevaba a
+    otro sitio. Pasar el ratón por encima lo enseña antes de pulsar.</li>
+    <li>Nadie pide la contraseña actual para cambiarla. El cambio se hace
+    entrando en el portal por tu cuenta, nunca desde un enlace de un correo.</li>
+  </ul>
+  <p style="font-size:13px;color:#6b7280">Ante un mensaje así, se reenvía a
+  seguridad@cyber.lab y se borra. Informar no tiene coste y no informar sí.</p>
+</div>
+
+<script>
+// El aviso se muestra sin recargar para que el envio del formulario llegue a
+// Gophish. Si redirigiese antes, el escalon de "datos enviados" no se contaria.
+document.querySelector("form").addEventListener("submit", function (e) {
+  e.preventDefault();
+  fetch(location.href, {
+    method: "POST",
+    headers: {"Content-Type": "application/x-www-form-urlencoded"},
+    body: new URLSearchParams(new FormData(e.target))
+  }).finally(function () {
+    document.getElementById("formulario").style.display = "none";
+    document.getElementById("aviso").style.display = "block";
+  });
+});
+</script>
+
+</body>
+</html>

@@ -1,0 +1,45 @@
+# Adaptacion del despliegue oficial de Greenbone Community al laboratorio.
+#
+# El fichero de al lado, docker-compose.yml, es el del fabricante SIN TOCAR.
+# Todo lo propio vive aqui, de modo que actualizar Greenbone consiste en volver
+# a descargar el suyo y no en rehacer una mezcla de los dos.
+#
+# Dos cambios, y los dos por la misma razon: en este laboratorio Docker no
+# gestiona el cortafuegos, asi que su red por defecto no tiene salida a
+# Internet ni encaminamiento hacia el resto de segmentos. Los contenedores que
+# descargan la fuente de vulnerabilidades se quedarian mudos.
+#
+#   1. La red por defecto pasa a ser el puente del segmento de vigilancia. Con
+#      eso los veintiun contenedores nacen dentro del segmento que les
+#      corresponde y su salida la gobierna la politica del laboratorio:
+#          lab net internet on soc     durante la sincronizacion
+#          lab net internet off        al terminar
+#
+#   2. La interfaz web recibe una direccion fija y previsible dentro del
+#      segmento, en lugar de quedar solo publicada en el anfitrion.
+
+services:
+
+  nginx:
+    networks:
+      default:
+        ipv4_address: 10.10.40.20
+
+networks:
+  # Redefinir "default" ahorra tener que enumerar los veintiun servicios uno a
+  # uno, y evita que uno nuevo del fabricante se quede fuera sin que se note.
+  #
+  # El rango reservado a Docker empieza en .192 para que las direcciones fijas
+  # del laboratorio, que van por debajo, nunca choquen con una asignada sola.
+  default:
+    name: lab-soc-docker
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.name: br-soc
+      com.docker.network.bridge.enable_ip_masquerade: "false"
+      com.docker.network.bridge.enable_icc: "true"
+    ipam:
+      config:
+        - subnet: 10.10.40.0/24
+          gateway: 10.10.40.1
+          ip_range: 10.10.40.192/26

@@ -1,0 +1,23 @@
+# Terminal web de una maquina del laboratorio.
+#
+#     systemctl start ttyd@kali-attacker   ->  http://localhost:7910
+#
+# Puertos: kali-attacker 7910, linux-victim 7920, dc01 7930, ws01 7940.
+
+[Unit]
+Description=Terminal web de %i
+After=network.target
+
+[Service]
+Type=exec
+# systemd no define HOME en los servicios, ni siquiera para root. Sin esto, ssh
+# no encuentra /root/.ssh/config, se queda sin clave ni destino, y la sesion
+# muere al instante sin mas rastro que un codigo de salida.
+Environment=HOME=/root
+Environment=TERM=xterm-256color
+ExecStart=/usr/local/bin/terminal-web %i
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

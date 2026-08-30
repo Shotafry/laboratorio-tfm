@@ -1,0 +1,249 @@
+{
+  "realm": "cyber-lab",
+  "enabled": true,
+  "displayName": "Laboratorio",
+  "sslRequired": "none",
+  "passwordPolicy": "length(14) and maxLength(128) and upperCase(1) and lowerCase(1) and digits(1) and specialChars(1) and notUsername(undefined) and notEmail(undefined) and passwordHistory(5) and forceExpiredPasswordChange(90) and hashAlgorithm(argon2)",
+  "bruteForceProtected": true,
+  "permanentLockout": false,
+  "maxTemporaryLockouts": 0,
+  "failureFactor": 5,
+  "waitIncrementSeconds": 60,
+  "maxFailureWaitSeconds": 900,
+  "minimumQuickLoginWaitSeconds": 60,
+  "quickLoginCheckMilliSeconds": 1000,
+  "maxDeltaTimeSeconds": 43200,
+  "otpPolicyType": "totp",
+  "otpPolicyAlgorithm": "HmacSHA256",
+  "otpPolicyDigits": 6,
+  "otpPolicyPeriod": 30,
+  "otpPolicyLookAheadWindow": 1,
+  "otpPolicyCodeReusable": false,
+  "otpSupportedApplications": [
+    "totpAppFreeOTPName",
+    "totpAppGoogleName",
+    "totpAppMicrosoftAuthenticatorName"
+  ],
+  "ssoSessionIdleTimeout": 900,
+  "ssoSessionMaxLifespan": 28800,
+  "accessTokenLifespan": 300,
+  "offlineSessionIdleTimeout": 2592000,
+  "revokeRefreshToken": true,
+  "refreshTokenMaxReuse": 0,
+  "eventsEnabled": true,
+  "eventsExpiration": 2592000,
+  "adminEventsEnabled": true,
+  "adminEventsDetailsEnabled": true,
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "rememberMe": false,
+  "verifyEmail": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "editUsernameAllowed": false,
+  "roles": {
+    "realm": [
+      {
+        "name": "soc-lectura",
+        "description": "Consulta de alertas y de informes. Es el minimo con el que una cuenta sirve para algo",
+        "composite": false
+      },
+      {
+        "name": "soc-operacion",
+        "description": "Cierra alertas y lanza analisis. Contiene la lectura",
+        "composite": true,
+        "composites": {
+          "realm": [
+            "soc-lectura"
+          ]
+        }
+      },
+      {
+        "name": "soc-administracion",
+        "description": "Gestiona usuarios y configuracion del dominio. Contiene la operacion y la lectura",
+        "composite": true,
+        "composites": {
+          "realm": [
+            "soc-operacion"
+          ]
+        }
+      }
+    ]
+  },
+  "defaultRole": {
+    "name": "default-roles-cyber-lab",
+    "composite": true,
+    "clientRole": false,
+    "composites": {
+      "realm": [
+        "offline_access",
+        "uma_authorization"
+      ]
+    }
+  },
+  "clients": [
+    {
+      "clientId": "consola-soc",
+      "name": "Consola del centro de operaciones",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "http://10.10.40.30:8080/*",
+        "http://localhost:8080/*"
+      ],
+      "webOrigins": [
+        "http://10.10.40.30:8080"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://10.10.40.30:8080/*"
+      },
+      "fullScopeAllowed": false,
+      "defaultClientScopes": [
+        "web-origins",
+        "acr",
+        "profile",
+        "roles",
+        "email"
+      ],
+      "protocolMappers": [
+        {
+          "name": "roles-de-dominio",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "consentRequired": false,
+          "config": {
+            "multivalued": "true",
+            "claim.name": "roles",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "verificador-roles",
+      "name": "Verificador de roles, solo para la prueba de denegacion",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "implicitFlowEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": false,
+      "defaultClientScopes": [
+        "acr",
+        "profile",
+        "roles",
+        "email"
+      ],
+      "protocolMappers": [
+        {
+          "name": "roles-de-dominio",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "consentRequired": false,
+          "config": {
+            "multivalued": "true",
+            "claim.name": "roles",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "analista",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Cuenta",
+      "lastName": "de analista",
+      "email": "analista@cyber.lab",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Temporal-analista-2026!",
+          "temporary": true
+        }
+      ],
+      "realmRoles": [
+        "default-roles-cyber-lab",
+        "soc-lectura"
+      ]
+    },
+    {
+      "username": "operador",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Cuenta",
+      "lastName": "de operacion",
+      "email": "operador@cyber.lab",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Temporal-operador-2026!",
+          "temporary": true
+        }
+      ],
+      "realmRoles": [
+        "default-roles-cyber-lab",
+        "soc-operacion"
+      ]
+    },
+    {
+      "username": "responsable",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Cuenta",
+      "lastName": "de administracion",
+      "email": "responsable@cyber.lab",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Temporal-responsable-2026!",
+          "temporary": true
+        }
+      ],
+      "realmRoles": [
+        "default-roles-cyber-lab",
+        "soc-administracion"
+      ],
+      "requiredActions": [
+        "CONFIGURE_TOTP"
+      ]
+    }
+  ],
+  "smtpServer": {},
+  "internationalizationEnabled": true,
+  "supportedLocales": [
+    "es",
+    "en"
+  ],
+  "defaultLocale": "es",
+  "scopeMappings": [
+    {
+      "client": "consola-soc",
+      "roles": [
+        "soc-lectura",
+        "soc-operacion",
+        "soc-administracion"
+      ]
+    },
+    {
+      "client": "verificador-roles",
+      "roles": [
+        "soc-lectura",
+        "soc-operacion",
+        "soc-administracion"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,107 @@
+# REMEDIACION DE P-6, hallazgo de la priorizacion de vulnerabilidades.
+#
+# Las imagenes van fijadas por digest y no solo por etiqueta. Una etiqueta movil
+# como latest o stable puede traer otra imagen manana sin que nadie toque este
+# fichero, y entonces una medicion de antes y despues deja de ser comparable:
+# no se sabe si cambio la configuracion o cambio el objeto medido.
+#
+# Es el mismo criterio que la cadena de integracion aplica a
+# sus herramientas, y que este laboratorio no se aplicaba a si mismo.
+#
+# La etiqueta se conserva delante del digest para que se pueda leer que version
+# es sin resolver el hash. Docker usa el digest.
+#
+# Para actualizar una imagen a proposito: docker pull de la etiqueta, leer el
+# nuevo digest con docker image inspect, y cambiarlo aqui en un commit propio.
+
+# Servidor de identidades del laboratorio.
+#
+# Parte de un trabajo propio anterior, keycloak-postgres-realm-import, de julio
+# de 2026: Keycloak respaldado por PostgreSQL con importacion declarativa del
+# dominio de identidad al arrancar. Ese trabajo resuelve la fontaneria, y lo que
+# se anade aqui son los controles: politica de contrasenas, segundo factor,
+# roles diferenciados y proteccion contra fuerza bruta.
+#
+# TRES COSAS QUE CAMBIAN RESPECTO DEL ORIGINAL, Y POR QUE
+#
+# 1. Las credenciales salen del fichero. El original las llevaba escritas en el
+#    compose. Aqui vienen de .env, que no se versiona. Un secreto en el
+#    repositorio es exactamente lo que una etapa de secretos en la cadena de integracion
+#    existe para encontrar, y no tiene sentido ponerlo a mano para luego
+#    buscarlo.
+#
+# 2. Direcciones fijas en el segmento del centro de operaciones, para que el
+#    servidor de identidades este donde el diseno dice y no donde Docker
+#    decida.
+#
+# 3. Sigue en modo de desarrollo, y eso es una decision y no un descuido. El
+#    modo de produccion de Keycloak exige TLS o una cabecera de proxy de
+#    confianza, y montar terminacion TLS delante para un servicio que solo
+#    escucha en una red aislada del laboratorio anade una pieza que no se va a
+#    medir. Queda dicho en el README.
+
+name: lab-identidades
+
+services:
+
+  postgres-keycloak:
+    image: postgres:16-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685
+    container_name: keycloak-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${KC_DB_NAME:?falta KC_DB_NAME en .env}
+      POSTGRES_USER: ${KC_DB_USER:?falta KC_DB_USER en .env}
+      POSTGRES_PASSWORD: ${KC_DB_PASSWORD:?falta KC_DB_PASSWORD en .env}
+    volumes:
+      - keycloak_postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${KC_DB_USER} -d ${KC_DB_NAME}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks:
+      soc:
+        ipv4_address: 10.10.40.31
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:25.0@sha256:82c5b7a110456dbd42b86ea572e728878549954cc8bd03cd65410d75328095d2
+    container_name: keycloak
+    restart: unless-stopped
+    # --import-realm procesa el JSON del dominio al arrancar. Solo importa si el
+    # dominio no existe todavia: para reimportarlo hay que borrar el volumen, y
+    # eso hay que hacerlo a mano y a proposito.
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KEYCLOAK_ADMIN: ${KC_ADMIN_USER:?falta KC_ADMIN_USER en .env}
+      KEYCLOAK_ADMIN_PASSWORD: ${KC_ADMIN_PASSWORD:?falta KC_ADMIN_PASSWORD en .env}
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres-keycloak:5432/${KC_DB_NAME}
+      KC_DB_USERNAME: ${KC_DB_USER}
+      KC_DB_PASSWORD: ${KC_DB_PASSWORD}
+      KC_HEALTH_ENABLED: "true"
+      KC_HOSTNAME_STRICT: "false"
+    volumes:
+      - ./realm:/opt/keycloak/data/import:ro
+    depends_on:
+      postgres-keycloak:
+        condition: service_healthy
+    healthcheck:
+      # Keycloak 25 no trae curl ni wget en la imagen. La comprobacion se hace
+      # abriendo un descriptor de red desde el propio shell de Java, que es la
+      # via que el fabricante documenta para esta imagen.
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && echo -e 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && cat <&3 | grep -q '\"status\": \"UP\"'"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 40s
+    networks:
+      soc:
+        ipv4_address: 10.10.40.30
+
+volumes:
+  keycloak_postgres:
+
+networks:
+  soc:
+    external: true
+    name: lab-soc-docker

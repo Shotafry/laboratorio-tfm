@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+#
+# Ejecuta una orden dentro de una maquina virtual a traves del agente de QEMU.
+#
+# Sirve para aprovisionar maquinas que todavia no tienen red, o que la tienen
+# rota, sin depender de SSH ni de teclear en la consola grafica. El agente habla
+# por un canal virtio con el hipervisor, asi que funciona aunque la maquina este
+# aislada por completo.
+#
+#     vm-exec kali-attacker "ip -4 addr show"
+#     vm-exec linux-victim "systemctl status ssh"
+
+set -euo pipefail
+
+VM="${1:?falta el nombre de la maquina}"
+ORDEN="${2:?falta la orden a ejecutar}"
+
+peticion=$(python3 -c '
+import json, sys
+print(json.dumps({
+    "execute": "guest-exec",
+    "arguments": {
+        "path": "/bin/sh",
+        "arg": ["-c", sys.argv[1]],
+        "capture-output": True
+    }
+}))' "$ORDEN")
+
+pid=$(virsh qemu-agent-command "$VM" "$peticion" | python3 -c 'import json,sys; print(json.load(sys.stdin)["return"]["pid"])')
+
+# El agente no bloquea: hay que preguntar por el estado hasta que termine.
+for _ in $(seq 1 240); do
+    estado=$(virsh qemu-agent-command "$VM" "{\"execute\":\"guest-exec-status\",\"arguments\":{\"pid\":$pid}}")
+    if python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin)["return"]["exited"] else 1)' <<<"$estado"; then
+        python3 - "$estado" <<'PY'
+import base64, json, sys
+r = json.loads(sys.argv[1])["return"]
+for clave, destino in (("out-data", sys.stdout), ("err-data", sys.stderr)):
+    if r.get(clave):
+        destino.write(base64.b64decode(r[clave]).decode("utf-8", "replace"))
+sys.exit(r.get("exitcode", 0))
+PY
+        exit $?
+    fi
+    sleep 1
+done
+
+echo "La orden no termino en 240 segundos" >&2
+exit 1

@@ -1,0 +1,188 @@
+# Sistema de gestion de eventos del laboratorio: Wazuh 4.14.7, en un solo nodo.
+#
+# Tres piezas y cada una hace una cosa:
+#
+#   wazuh.indexer     guarda los eventos y los indexa. Es un OpenSearch
+#   wazuh.manager     recibe de los agentes, aplica reglas y decide que es alerta
+#   wazuh.dashboard   la interfaz de consulta
+#
+# QUE CAMBIA RESPECTO DEL DESPLIEGUE DE REFERENCIA, Y POR QUE
+#
+# 1. Direcciones fijas en el segmento del centro de operaciones, como el resto
+#    de los servicios del laboratorio. El manager en 10.10.40.11 es la direccion
+#    que los agentes llevan escrita en su configuracion, asi que no puede
+#    cambiar entre arranques.
+#
+# 2. Ningun puerto publicado en el anfitrion. El despliegue de referencia
+#    publica el 443, el 9200 y el 1514. Aqui el servicio se alcanza desde dentro
+#    del segmento, que es donde estan los agentes y desde donde se captura. Un
+#    puerto publicado en el anfitrion es una via que se salta el cortafuegos del
+#    laboratorio, y el aislamiento es el estado por defecto de este trabajo.
+#
+# 3. Credenciales propias, de .env, que no se versiona. Las de referencia
+#    (admin/SecretPassword y kibanaserver/kibanaserver) estan publicadas en la
+#    documentacion del producto. Se generan con proteccion/credenciales-wazuh.sh,
+#    que calcula el resumen bcrypt con la herramienta de la propia imagen.
+#
+# 4. Monton de Java limitado a 2 GB en el indexador. Es la mitigacion que el
+#    diseno del laboratorio ya preveia: sin limite, OpenSearch reclama la mitad
+#    de la memoria de la maquina y no queda sitio para las maquinas virtuales.
+#
+# 5. Imagenes fijadas por digest (remediacion de P-6).
+#
+# LOS CERTIFICADOS SE GENERAN ANTES Y NO ESTAN AQUI
+#
+# El indexador exige TLS entre sus componentes y no arranca sin certificados.
+# Los emite generar-certificados.yml, que hay que ejecutar una vez antes del
+# primer arranque, y quedan en config/wazuh_indexer_ssl_certs, ignorado por git:
+# son claves privadas.
+
+name: lab-eventos
+
+services:
+
+  wazuh.indexer:
+    image: wazuh/wazuh-indexer:4.14.7@sha256:66b7640cce54f5f20a65e8320601b4570a1306d9f9b334d30bcaa324720a517c
+    container_name: wazuh-indexer
+    hostname: wazuh.indexer
+    restart: unless-stopped
+    environment:
+      OPENSEARCH_JAVA_OPTS: "-Xms2g -Xmx2g"
+    ulimits:
+      memlock: { soft: -1, hard: -1 }
+      nofile:  { soft: 65536, hard: 65536 }
+    volumes:
+      - wazuh-indexer-data:/var/lib/wazuh-indexer
+      - ./config/wazuh_indexer_ssl_certs/root-ca.pem:/usr/share/wazuh-indexer/config/certs/root-ca.pem
+      - ./config/wazuh_indexer_ssl_certs/wazuh.indexer-key.pem:/usr/share/wazuh-indexer/config/certs/wazuh.indexer.key
+      - ./config/wazuh_indexer_ssl_certs/wazuh.indexer.pem:/usr/share/wazuh-indexer/config/certs/wazuh.indexer.pem
+      - ./config/wazuh_indexer_ssl_certs/admin.pem:/usr/share/wazuh-indexer/config/certs/admin.pem
+      - ./config/wazuh_indexer_ssl_certs/admin-key.pem:/usr/share/wazuh-indexer/config/certs/admin-key.pem
+      - ./config/wazuh_indexer/wazuh.indexer.yml:/usr/share/wazuh-indexer/config/opensearch.yml
+      - ./config/wazuh_indexer/internal_users.yml:/usr/share/wazuh-indexer/config/opensearch-security/internal_users.yml
+    healthcheck:
+      # Se pregunta por el estado del cluster y no por el puerto. El puerto
+      # responde mucho antes de que el complemento de seguridad haya
+      # inicializado su indice, y hasta entonces cualquier consulta falla.
+      # Arrancar el manager en esa ventana lo deja sin poder escribir.
+      #
+      # La comprobacion va con el certificado de administracion, que ya esta
+      # montado, en lugar de con usuario y contrasena. Asi la credencial no
+      # tiene que entrar en el entorno del contenedor solo para esto.
+      test: ["CMD-SHELL", "curl -sk --cert /usr/share/wazuh-indexer/config/certs/admin.pem --key /usr/share/wazuh-indexer/config/certs/admin-key.pem https://localhost:9200/_cluster/health | grep -q '\"status\"'"]
+      interval: 15s
+      timeout: 10s
+      retries: 40
+      start_period: 60s
+    networks:
+      soc:
+        ipv4_address: 10.10.40.10
+
+  wazuh.manager:
+    image: wazuh/wazuh-manager:4.14.7@sha256:8665c9807a5765253c79e4b072a1b7462c997bd69be949118a8d82ce44dd33e9
+    container_name: wazuh-manager
+    hostname: wazuh.manager
+    restart: unless-stopped
+    ulimits:
+      memlock: { soft: -1, hard: -1 }
+      nofile:  { soft: 655360, hard: 655360 }
+    environment:
+      INDEXER_URL: "https://wazuh.indexer:9200"
+      INDEXER_USERNAME: admin
+      INDEXER_PASSWORD: ${WAZUH_INDEXER_PASSWORD:?falta WAZUH_INDEXER_PASSWORD en .env}
+      FILEBEAT_SSL_VERIFICATION_MODE: full
+      SSL_CERTIFICATE_AUTHORITIES: /etc/ssl/root-ca.pem
+      SSL_CERTIFICATE: /etc/ssl/filebeat.pem
+      SSL_KEY: /etc/ssl/filebeat.key
+      API_USERNAME: wazuh-wui
+      API_PASSWORD: ${WAZUH_API_PASSWORD:?falta WAZUH_API_PASSWORD en .env}
+    volumes:
+      - wazuh_api_configuration:/var/ossec/api/configuration
+      - wazuh_etc:/var/ossec/etc
+      - wazuh_logs:/var/ossec/logs
+      - wazuh_queue:/var/ossec/queue
+      - wazuh_var_multigroups:/var/ossec/var/multigroups
+      - wazuh_integrations:/var/ossec/integrations
+      - wazuh_active_response:/var/ossec/active-response/bin
+      - wazuh_agentless:/var/ossec/agentless
+      - wazuh_wodles:/var/ossec/wodles
+      - filebeat_etc:/etc/filebeat
+      - filebeat_var:/var/lib/filebeat
+      - ./config/wazuh_indexer_ssl_certs/root-ca-manager.pem:/etc/ssl/root-ca.pem
+      - ./config/wazuh_indexer_ssl_certs/wazuh.manager.pem:/etc/ssl/filebeat.pem
+      - ./config/wazuh_indexer_ssl_certs/wazuh.manager-key.pem:/etc/ssl/filebeat.key
+      - ./config/wazuh_cluster/wazuh_manager.conf:/wazuh-config-mount/etc/ossec.conf
+      # Reglas propias del laboratorio. Se montan fichero a fichero y no como
+      # directorio, porque el manager carga lo que su configuracion enumera y un
+      # directorio entero montado encima taparia el catalogo que trae la imagen.
+      - ./config/reglas/local_rules.xml:/var/ossec/etc/rules/local_rules.xml
+      #
+      # No hay decodificador propio montado, y es una decision. El de iptables
+      # que trae el producto ya entiende el registro del cortafuegos del nucleo,
+      # que con nftables tiene el mismo formato, y deja el prefijo de la regla en
+      # el campo `action`. El motivo completo esta en local_rules.xml.
+    depends_on:
+      wazuh.indexer:
+        condition: service_healthy
+    networks:
+      soc:
+        ipv4_address: 10.10.40.11
+
+  wazuh.dashboard:
+    image: wazuh/wazuh-dashboard:4.14.7@sha256:eeff857a664b3c09d3df4407b8749a351f321e4f366ca60ea1dffaa76f2146a7
+    container_name: wazuh-dashboard
+    hostname: wazuh.dashboard
+    restart: unless-stopped
+    environment:
+      INDEXER_USERNAME: admin
+      INDEXER_PASSWORD: ${WAZUH_INDEXER_PASSWORD:?falta WAZUH_INDEXER_PASSWORD en .env}
+      WAZUH_API_URL: "https://wazuh.manager"
+      DASHBOARD_USERNAME: kibanaserver
+      DASHBOARD_PASSWORD: ${WAZUH_DASHBOARD_PASSWORD:?falta WAZUH_DASHBOARD_PASSWORD en .env}
+      API_USERNAME: wazuh-wui
+      API_PASSWORD: ${WAZUH_API_PASSWORD:?falta WAZUH_API_PASSWORD en .env}
+    volumes:
+      - ./config/wazuh_indexer_ssl_certs/wazuh.dashboard.pem:/usr/share/wazuh-dashboard/certs/wazuh-dashboard.pem
+      - ./config/wazuh_indexer_ssl_certs/wazuh.dashboard-key.pem:/usr/share/wazuh-dashboard/certs/wazuh-dashboard-key.pem
+      - ./config/wazuh_indexer_ssl_certs/root-ca.pem:/usr/share/wazuh-dashboard/certs/root-ca.pem
+      - ./config/wazuh_dashboard/opensearch_dashboards.yml:/usr/share/wazuh-dashboard/config/opensearch_dashboards.yml
+      # El wazuh.yml del despliegue de referencia NO se monta, y es a proposito.
+      #
+      # El guion de arranque de la imagen anade a ese fichero el bloque con la
+      # direccion de la API y su contrasena, tomandola del entorno, y solo lo
+      # anade si no encuentra ya el identificador dentro. Montando el fichero de
+      # referencia pasan las dos cosas malas: su contrasena publicada gana,
+      # porque el bloque ya esta; y si se quitara el bloque, el guion escribiria
+      # la contrasena de verdad dentro de un fichero del repositorio.
+      #
+      # Sin montarlo, el volumen recibe el wazuh.yml que trae la imagen, con el
+      # bloque comentado, y la credencial se queda dentro del volumen.
+      - wazuh-dashboard-config:/usr/share/wazuh-dashboard/data/wazuh/config
+      - wazuh-dashboard-custom:/usr/share/wazuh-dashboard/plugins/wazuh/public/assets/custom
+    depends_on:
+      wazuh.indexer:
+        condition: service_healthy
+    networks:
+      soc:
+        ipv4_address: 10.10.40.12
+
+volumes:
+  wazuh_api_configuration:
+  wazuh_etc:
+  wazuh_logs:
+  wazuh_queue:
+  wazuh_var_multigroups:
+  wazuh_integrations:
+  wazuh_active_response:
+  wazuh_agentless:
+  wazuh_wodles:
+  filebeat_etc:
+  filebeat_var:
+  wazuh-indexer-data:
+  wazuh-dashboard-config:
+  wazuh-dashboard-custom:
+
+networks:
+  soc:
+    external: true
+    name: lab-soc-docker

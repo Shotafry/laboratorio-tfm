@@ -1,0 +1,8 @@
+/* El estilo vive aqui y no en un <style> del HTML a proposito.
+   Una politica de seguridad de contenidos que admita 'unsafe-inline' deja
+   pasar exactamente el ataque del que protege, asi que la politica va estricta
+   y el estilo se sirve como fichero. */
+body { font-family: system-ui, sans-serif; max-width: 46rem; margin: 4rem auto; padding: 0 1.5rem; line-height: 1.6; color: #222; }
+h1 { font-size: 1.5rem; margin-bottom: 0.25rem; }
+.aviso { background: #f6f7f9; border-left: 3px solid #999; padding: 0.75rem 1rem; font-size: 0.9rem; color: #555; margin-top: 2rem; }
+ul { padding-left: 1.2rem; }

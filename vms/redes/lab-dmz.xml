@@ -1,0 +1,14 @@
+<!-- Zona desmilitarizada. Alcanzable desde el atacante, es el punto de entrada.
+     El rango .200-.250 queda libre de DHCP para las direcciones estaticas de
+     los contenedores conectados por macvlan. -->
+<network>
+  <name>lab-dmz</name>
+  <forward mode='open'/>
+  <bridge name='br-dmz' stp='off' delay='0'/>
+  <domain name='dmz.cyber.lab' localOnly='yes'/>
+  <ip address='10.10.20.1' netmask='255.255.255.0'>
+    <dhcp>
+      <range start='10.10.20.100' end='10.10.20.199'/>
+    </dhcp>
+  </ip>
+</network>

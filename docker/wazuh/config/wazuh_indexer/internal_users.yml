@@ -1,0 +1,21 @@
+# Usuarios internos del indexador.
+#
+# Esta es la plantilla. proteccion/credenciales-wazuh.sh la copia a
+# internal_users.yml, que git ignora, y pone alli el resumen bcrypt de las
+# contrasenas que genera en tu equipo.
+
+_meta:
+  type: "internalusers"
+  config_version: 2
+
+admin:
+  hash: "SIN GENERAR"
+  reserved: true
+  backend_roles:
+  - "admin"
+  description: "Administracion del indexador, laboratorio"
+
+kibanaserver:
+  hash: "SIN GENERAR"
+  reserved: true
+  description: "Cuenta de servicio del tablero, laboratorio"

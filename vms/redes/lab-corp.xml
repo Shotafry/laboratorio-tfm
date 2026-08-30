@@ -1,0 +1,16 @@
+<!-- Red corporativa. No es alcanzable desde el segmento del atacante: solo se
+     llega pivotando desde un host comprometido de la DMZ. -->
+<network>
+  <name>lab-corp</name>
+  <forward mode='open'/>
+  <bridge name='br-corp' stp='off' delay='0'/>
+  <domain name='corp.cyber.lab' localOnly='yes'/>
+  <ip address='10.10.30.1' netmask='255.255.255.0'>
+    <dhcp>
+      <range start='10.10.30.100' end='10.10.30.199'/>
+      <host mac='52:54:00:30:00:10' name='dc01' ip='10.10.30.10'/>
+      <host mac='52:54:00:30:00:20' name='linux-victim' ip='10.10.30.20'/>
+      <host mac='52:54:00:30:00:30' name='ws01' ip='10.10.30.30'/>
+    </dhcp>
+  </ip>
+</network>

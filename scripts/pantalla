@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+"""Saca una foto de la pantalla de una maquina virtual y la deja en PNG.
+
+Sirve para mirar como va una instalacion desatendida sin abrir ninguna consola.
+
+El formato que entrega libvirt depende del dispositivo de video de la maquina:
+unas veces es PNG y otras PPM. Aqui se mira la cabecera y se decide, porque
+suponer uno de los dos falla justo con la maquina que no lo cumple. La
+conversion, cuando hace falta, se hace con zlib y nada mas, que viene con
+Python: no compensa instalar una biblioteca de imagen entera para esto.
+
+Sirve para mirar como va una instalacion, no para producir imagenes finas: lo
+que entrega es lo que hay en la pantalla en ese momento.
+
+Uso:
+    pantalla ws01
+    pantalla ws01 /tmp/otra-ruta.png
+"""
+
+import struct
+import subprocess
+import sys
+import tempfile
+import zlib
+from pathlib import Path
+
+
+def leer_ppm_desde(datos: bytes):
+    """Devuelve (ancho, alto, bytes RGB) de un PPM binario P6."""
+    if not datos.startswith(b"P6"):
+        sys.exit("la captura no es ni PNG ni PPM binario")
+
+    # La cabecera son tres numeros separados por espacios en blanco, con
+    # comentarios opcionales que empiezan por almohadilla.
+    campos, posicion = [], 2
+    while len(campos) < 3:
+        while posicion < len(datos) and datos[posicion:posicion + 1].isspace():
+            posicion += 1
+        if datos[posicion:posicion + 1] == b"#":
+            while datos[posicion:posicion + 1] not in (b"\n", b""):
+                posicion += 1
+            continue
+        inicio = posicion
+        while posicion < len(datos) and not datos[posicion:posicion + 1].isspace():
+            posicion += 1
+        campos.append(int(datos[inicio:posicion]))
+    return campos[0], campos[1], datos[posicion + 1:]
+
+
+def escribir_png(ruta: Path, ancho: int, alto: int, rgb: bytes) -> None:
+    def trozo(tipo: bytes, cuerpo: bytes) -> bytes:
+        return (struct.pack(">I", len(cuerpo)) + tipo + cuerpo
+                + struct.pack(">I", zlib.crc32(tipo + cuerpo) & 0xFFFFFFFF))
+
+    # Cada linea va precedida de un byte que indica el filtro aplicado. Cero es
+    # sin filtrar, que basta porque aqui no se busca comprimir al maximo.
+    crudo = bytearray()
+    for y in range(alto):
+        inicio = y * ancho * 3
+        crudo.append(0)
+        crudo += rgb[inicio:inicio + ancho * 3]
+
+    cabecera = struct.pack(">IIBBBBB", ancho, alto, 8, 2, 0, 0, 0)
+    ruta.write_bytes(
+        b"\x89PNG\r\n\x1a\n"
+        + trozo(b"IHDR", cabecera)
+        + trozo(b"IDAT", zlib.compress(bytes(crudo), 6))
+        + trozo(b"IEND", b"")
+    )
+
+
+def main() -> int:
+    if len(sys.argv) < 2:
+        sys.exit(__doc__)
+    maquina = sys.argv[1]
+    destino = Path(sys.argv[2] if len(sys.argv) > 2 else f"/tmp/{maquina}.png")
+
+    with tempfile.NamedTemporaryFile(suffix=".img") as tmp:
+        r = subprocess.run(["virsh", "screenshot", maquina, tmp.name],
+                           capture_output=True, text=True)
+        if r.returncode != 0:
+            sys.exit(r.stderr.strip() or "virsh screenshot fallo")
+        crudo = Path(tmp.name).read_bytes()
+
+    if crudo.startswith(b"\x89PNG"):
+        destino.write_bytes(crudo)
+        ancho, alto = struct.unpack(">II", crudo[16:24])
+    else:
+        ancho, alto, rgb = leer_ppm_desde(crudo)
+        escribir_png(destino, ancho, alto, rgb)
+
+    print(f"{destino} ({ancho}x{alto})")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

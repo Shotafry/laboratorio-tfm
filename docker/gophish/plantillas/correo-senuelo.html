@@ -1,0 +1,45 @@
+<!-- Senuelo de la simulacion.
+     NO imita a ninguna organizacion real: la remitente es "Servicios Internos
+     LAB-INTERNO", que es la organizacion ficticia del laboratorio. Una plantilla que
+     copie la imagen de una empresa que existe seria utilizable fuera de aqui, y
+     eso es exactamente lo que no se hace.
+
+     Lleva a proposito los indicios que se ensenan a detectar: urgencia con
+     plazo, amenaza de perdida de acceso, y un enlace cuyo texto no coincide con
+     su destino. El objetivo del ejercicio no es que nadie caiga, es medir.
+
+     El texto visible va con tildes y enes porque lo lee una persona y acaba
+     dentro de una imagen. La primera version salio sin ellas y en
+     la imagen se leia "contrasena", que ademas no significa lo mismo.
+
+     {{.Tracker}} es el pixel de apertura y {{.URL}} el enlace con el
+     identificador del destinatario. Los pone Gophish al enviar. -->
+<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#1f2937;max-width:600px">
+
+  <div style="border-bottom:3px solid #06b6d4;padding-bottom:8px;margin-bottom:16px">
+    <strong style="font-size:16px">Servicios Internos LAB-INTERNO</strong><br>
+    <span style="color:#6b7280;font-size:12px">Gestión de cuentas</span>
+  </div>
+
+  <p>Hola {{.FirstName}}:</p>
+
+  <p>Durante la revisión de esta semana hemos detectado que la contraseña de tu
+  cuenta corporativa cumple 90 días y no se ha renovado. La política de
+  identidades caduca las credenciales en ese plazo.</p>
+
+  <p><strong>Si no la actualizas antes de las 18:00 de hoy, la cuenta quedará
+  bloqueada</strong> y tendrás que pasar por el mostrador de soporte para
+  recuperarla.</p>
+
+  <p style="margin:24px 0">
+    <a href="{{.URL}}" style="background:#06b6d4;color:#ffffff;padding:11px 20px;text-decoration:none;border-radius:4px;font-weight:bold">Renovar la contraseña ahora</a>
+  </p>
+
+  <p style="font-size:12px;color:#6b7280">Si el botón no funciona, copia esta
+  dirección en el navegador: https://acceso.interna.cyber.lab/renovar</p>
+
+  <p style="font-size:12px;color:#6b7280;border-top:1px solid #e5e7eb;padding-top:10px;margin-top:24px">
+  Servicios Internos LAB-INTERNO. No respondas a este mensaje.</p>
+
+  {{.Tracker}}
+</div>

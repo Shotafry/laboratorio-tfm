@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+"""Respuesta activa que bloquea una direccion de origen con nftables.
+
+POR QUE HIZO FALTA ESCRIBIRLO
+
+El bloqueo que trae Wazuh, `firewall-drop`, busca iptables, ipfw o pf y usa el
+primero que encuentre. La maquina corporativa del laboratorio es una Debian 13
+que solo trae nft, asi que el guion no encuentra ninguna de las tres.
+
+Lo que hace entonces no es fallar de forma visible. Escribe una linea en su
+propio registro y termina, y el gestor de eventos da la respuesta por ejecutada
+porque el proceso salio sin error. Desde el panel se ve una alerta con su
+respuesta activa asociada, y en la maquina no hay ninguna regla.
+
+Es el mismo modo de fallo que el filtro del diario y que el escaner que devuelve
+vacio: el sistema informa de lo que intento, no de lo que consiguio.
+
+COMO HABLA EL GESTOR CON ESTE GUION
+
+Por la entrada estandar llega un objeto JSON con la orden, `add` o `delete`, y
+la alerta completa. La direccion a bloquear esta en parameters.alert.data.srcip.
+El gestor invoca `add` al dispararse la regla y `delete` cuando vence el plazo.
+
+Ante `add` hay que contestar, y no basta con actuar. El guion devuelve una
+consulta `check_keys` con la clave que va a bloquear, y espera la respuesta:
+`continue` para seguir o `abort` para no hacer nada. Es asi como el ejecutor
+sabe que la respuesta es de las que caducan y anota el plazo para volver con
+`delete`.
+
+Un guion que bloquea y termina sin contestar funciona a medias, y de la forma
+peor: el bloqueo se pone y no se retira nunca. La regla queda en el cortafuegos
+y el unico rastro de que deberia haber caducado es su ausencia en el registro.
+
+DONDE ESCRIBE LA REGLA
+
+En una tabla propia, `inet wazuh_ar`, con su cadena colgada del gancho de
+entrada. No toca la configuracion de red que la maquina ya tenga: si algo sale
+mal, se borra la tabla entera y el sistema queda como estaba.
+"""
+import json
+import subprocess
+import sys
+from datetime import datetime
+
+REGISTRO = "/var/ossec/logs/active-responses.log"
+TABLA = "wazuh_ar"
+CADENA = "entrada"
+
+
+def anotar(mensaje):
+    marca = datetime.now().strftime("%Y/%m/%d %H:%M:%S")
+    linea = f"{marca} bloquear-origen-nft: {mensaje}\n"
+    with open(REGISTRO, "a", encoding="utf-8") as f:
+        f.write(linea)
+    sys.stderr.write(linea)
+
+
+def nft(*argumentos):
+    return subprocess.run(["nft", *argumentos], capture_output=True, text=True)
+
+
+def preparar_tabla():
+    """Crea la tabla y la cadena si no existen. Ambas ordenes son idempotentes."""
+    nft("add", "table", "inet", TABLA)
+    nft("add", "chain", "inet", TABLA, CADENA,
+        "{ type filter hook input priority -10 ; policy accept ; }")
+
+
+def bloquear(ip):
+    preparar_tabla()
+    r = nft("add", "rule", "inet", TABLA, CADENA,
+            "ip", "saddr", ip, "counter", "drop")
+    if r.returncode != 0:
+        anotar(f"no se pudo bloquear {ip}: {r.stderr.strip()}")
+        return 1
+    anotar(f"bloqueada {ip} en la tabla {TABLA}")
+    return 0
+
+
+def desbloquear(ip):
+    """Busca el manejador de la regla y la borra por su numero.
+
+    nft no permite borrar una regla describiendola, solo por manejador, asi que
+    hay que listarla antes. Si no aparece ninguna, se dice: puede que el plazo
+    venciera dos veces o que alguien la quitara a mano, y las dos cosas
+    interesan mas que un silencio.
+    """
+    r = nft("-a", "list", "chain", "inet", TABLA, CADENA)
+    if r.returncode != 0:
+        anotar(f"no hay tabla que limpiar para {ip}")
+        return 0
+    borradas = 0
+    for linea in r.stdout.splitlines():
+        if f"saddr {ip} " in linea and "handle" in linea:
+            manejador = linea.rsplit("handle", 1)[1].strip()
+            d = nft("delete", "rule", "inet", TABLA, CADENA, "handle", manejador)
+            if d.returncode == 0:
+                borradas += 1
+    if borradas:
+        anotar(f"desbloqueada {ip}, {borradas} regla retirada")
+    else:
+        anotar(f"no habia regla que retirar para {ip}")
+    return 0
+
+
+def preguntar_si_sigo(ip):
+    """Devuelve la consulta que el ejecutor espera y lee su respuesta.
+
+    Sin este intercambio el ejecutor no apunta el plazo, y entonces nunca vuelve
+    con la orden de retirar el bloqueo.
+    """
+    consulta = {
+        "version": 1,
+        "origin": {"name": "bloquear-origen-nft", "module": "active-response"},
+        "command": "check_keys",
+        "parameters": {"keys": [ip]},
+    }
+    print(json.dumps(consulta), flush=True)
+    respuesta = sys.stdin.readline()
+    try:
+        return json.loads(respuesta).get("command")
+    except json.JSONDecodeError:
+        anotar("el ejecutor no contesto a la consulta, se sigue de todos modos")
+        return "continue"
+
+
+def main():
+    crudo = sys.stdin.readline()
+    try:
+        peticion = json.loads(crudo)
+    except json.JSONDecodeError:
+        anotar("la entrada no era JSON, no se hace nada")
+        return 1
+
+    orden = peticion.get("command")
+    datos = peticion.get("parameters", {}).get("alert", {}).get("data", {})
+    ip = datos.get("srcip")
+
+    if not ip:
+        anotar(f"la alerta no trae direccion de origen, orden {orden} descartada")
+        return 1
+
+    if orden == "add":
+        if preguntar_si_sigo(ip) == "abort":
+            anotar(f"el ejecutor manda abortar el bloqueo de {ip}")
+            return 0
+        return bloquear(ip)
+    if orden == "delete":
+        return desbloquear(ip)
+    anotar(f"orden desconocida: {orden}")
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
