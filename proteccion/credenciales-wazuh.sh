@@ -59,6 +59,11 @@ WAZUH_API_PASSWORD=$API
 EOF
 chmod 600 "$DESTINO/.env"
 
+# El catalogo de usuarios sale siempre de la plantilla. El que se genera lleva los
+# resumenes de tus contrasenas y git no lo versiona.
+cp "$DESTINO/config/wazuh_indexer/internal_users.yml.plantilla" \
+   "$DESTINO/config/wazuh_indexer/internal_users.yml"
+
 python3 - "$DESTINO/config/wazuh_indexer/internal_users.yml" "$R_ADMIN" "$R_TABLERO" <<'PY'
 import re
 import sys
@@ -67,8 +72,7 @@ from pathlib import Path
 fichero, r_admin, r_tablero = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
 texto = fichero.read_text(encoding="utf-8")
 
-# Se sustituye el resumen del usuario que toca y no el primero que aparezca:
-# el fichero trae cinco usuarios de demostracion y todos tienen una clave hash.
+# Se sustituye el resumen del usuario que toca y no el primero que aparezca.
 def cambiar(texto, usuario, nuevo):
     patron = re.compile(rf"(^{usuario}:\n(?:  .*\n)*?  hash: )\"[^\"]*\"", re.M)
     texto, n = patron.subn(rf'\1"{nuevo}"', texto)
@@ -78,16 +82,6 @@ def cambiar(texto, usuario, nuevo):
 
 texto = cambiar(texto, "admin", r_admin)
 texto = cambiar(texto, "kibanaserver", r_tablero)
-
-# Los tres usuarios de demostracion que no se usan se quitan. Una cuenta que no
-# hace falta y que tiene contrasena publicada no se deja puesta.
-for sobra in ("kibanaro", "logstash", "readall", "snapshotrestore"):
-    texto = re.sub(rf"^{sobra}:\n(?:  .*\n|  - .*\n)*", "", texto, flags=re.M)
-
-texto = texto.replace('description: "Demo admin user"',
-                      'description: "Administracion del indexador, laboratorio"')
-texto = texto.replace('description: "Demo kibanaserver user"',
-                      'description: "Cuenta de servicio del tablero, laboratorio"')
 
 fichero.write_text(texto, encoding="utf-8")
 print("internal_users.yml actualizado")
