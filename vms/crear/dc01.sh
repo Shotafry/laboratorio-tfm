@@ -39,7 +39,7 @@ DISCO="$IMAGENES/dc01.qcow2"
 
 # La de virtio se busca por patron y se coge la de version mas alta, para no
 # tener que tocar este fichero cada vez que salga una nueva.
-ORIGEN_SERVER="$ISOS/OS/WindowsSERVER_EVAL_x64FRE_es-es.iso"
+ORIGEN_SERVER="$ISOS/WindowsSERVER_EVAL_x64FRE_es-es.iso"
 ORIGEN_VIRTIO=$(ls -1v "$ISOS"/virtio-win-*.iso 2>/dev/null | tail -1)
 
 [ -f "$ORIGEN_SERVER" ] || { echo "Falta la imagen de Windows Server: $ORIGEN_SERVER" >&2; exit 1; }
