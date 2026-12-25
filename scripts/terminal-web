@@ -25,11 +25,14 @@ puerto="${PUERTO[$MAQUINA]:-}"
 # los resuelve /root/.ssh/config. Si se pasaran aqui, ttyd se quedaria con las
 # que coinciden con las suyas, en particular -i.
 #
+# Escucha solo en el propio equipo: da una terminal sin pedir contrasena, y en
+# todas las interfaces la abriria a cualquiera de la red.
+#
 # ttyd no esta en los repositorios de Debian 13, asi que se instala como binario
 # en /usr/local/bin con la version fijada.
 exec /usr/local/bin/ttyd \
     --port "$puerto" \
-    --interface 0.0.0.0 \
+    --interface lo \
     --writable \
     --title-fixed "$MAQUINA" \
     /usr/bin/ssh "$MAQUINA"
