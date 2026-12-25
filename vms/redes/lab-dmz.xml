@@ -8,7 +8,7 @@
   <domain name='dmz.cyber.lab' localOnly='yes'/>
   <ip address='10.10.20.1' netmask='255.255.255.0'>
     <dhcp>
-      <range start='10.10.20.100' end='10.10.20.199'/>
+      <range start='10.10.20.100' end='10.10.20.191'/>
     </dhcp>
   </ip>
 </network>

@@ -7,7 +7,7 @@
   <domain name='corp.cyber.lab' localOnly='yes'/>
   <ip address='10.10.30.1' netmask='255.255.255.0'>
     <dhcp>
-      <range start='10.10.30.100' end='10.10.30.199'/>
+      <range start='10.10.30.100' end='10.10.30.191'/>
       <host mac='52:54:00:30:00:10' name='dc01' ip='10.10.30.10'/>
       <host mac='52:54:00:30:00:20' name='linux-victim' ip='10.10.30.20'/>
       <host mac='52:54:00:30:00:30' name='ws01' ip='10.10.30.30'/>
