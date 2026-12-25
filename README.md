@@ -1,4 +1,4 @@
-![cyber-lab](imagenes/banner.png)
+![cyber-lab](imagenes/banner.svg)
 
 # cyber-lab
 
