@@ -1,23 +1,9 @@
 #!/usr/bin/env bash
+# Copia una imagen ISO al almacen del laboratorio y la marca como inmutable, para
+# que "virsh undefine --remove-all-storage" no pueda borrarla.
 #
-# Trae una imagen ISO al almacen del laboratorio y la deja intocable.
-#
-# Existe por un accidente concreto. Hasta el 15 de agosto de 2026 las maquinas
-# se creaban montando las ISO directamente desde la carpeta de descargas del
-# usuario, para no duplicar veinte gigas. Al rehacer una maquina con
-# "virsh undefine --remove-all-storage", libvirt borro todo el almacenamiento
-# del dominio, y para libvirt un lector de solo lectura es almacenamiento igual
-# que el disco. Se llevo por delante dos descargas que no eran del laboratorio.
-#
-# Ahora el laboratorio trabaja siempre sobre su propia copia, y la copia se
-# marca inmutable, de modo que ni siquiera root la puede borrar sin quitar antes
-# el atributo a proposito. Cuesta disco y evita repetir el estropicio.
-#
-# Uso:
-#     iso-al-laboratorio "/mnt/c/.../kali-linux-2025.2-installer-amd64.iso"
-#
-# Devuelve por la salida estandar la ruta de la copia, para poder encadenarlo:
-#     ISO=$(iso-al-laboratorio "$ORIGEN")
+# Uso: iso-al-laboratorio <ruta de la imagen>
+# Imprime la ruta de la copia.
 
 set -euo pipefail
 
@@ -34,7 +20,7 @@ if [ -f "$DESTINO" ] && [ "$(stat -c %s "$ORIGEN")" = "$(stat -c %s "$DESTINO")"
     exit 0
 fi
 
-# Si ya habia una copia inmutable de otro tamano, hay que liberarla primero.
+# Una copia anterior de otro tamano se desbloquea antes de sustituirla.
 chattr -i "$DESTINO" 2>/dev/null || true
 cp --reflink=auto "$ORIGEN" "$DESTINO"
 chmod 0444 "$DESTINO"

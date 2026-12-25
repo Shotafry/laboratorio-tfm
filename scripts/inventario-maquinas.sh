@@ -1,11 +1,8 @@
 #!/usr/bin/env bash
+# Genera en Markdown el inventario de maquinas y servicios a partir de libvirt y
+# Docker.
 #
-# Genera la tabla de especificaciones de las maquinas del laboratorio, que es
-# la tabla de especificaciones. Se consulta a libvirt y a Docker, no se escribe a
-# mano, para que la tabla no se desvie de lo que hay montado.
-#
-# Uso:
-#     inventario-maquinas.sh > especificaciones.md
+# Uso: inventario-maquinas > inventario.md
 
 set -uo pipefail
 
@@ -35,8 +32,7 @@ declare -A PAPEL=(
 
 echo "# Especificaciones de las maquinas del laboratorio"
 echo
-# El mes se traduce a mano porque la distro del laboratorio no trae generada la
-# configuracion regional espanola y date devolveria el nombre en ingles.
+# La distribucion no tiene el idioma espanol instalado.
 MESES=(enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre)
 MES=${MESES[$(( 10#$(date '+%m') - 1 ))]}
 
@@ -51,19 +47,14 @@ echo "|---|---|---|---|---|---|---|---|"
 for vm in $(virsh list --all --name | grep -v '^$' | sort); do
     vcpu=$(virsh dominfo "$vm" 2>/dev/null | awk '/CPU\(s\)/ {print $2; exit}')
     memkib=$(virsh dominfo "$vm" 2>/dev/null | awk '/Max memory/ {print $3}')
-    # Metasploitable2 tiene 512 MB, asi que redondear a GB la dejaria en cero.
+    # Metasploitable 2 tiene menos de 1 GB.
     mem=$(awk -v k="$memkib" 'BEGIN {g=k/1048576; if (g<1) printf "%.0f MB", k/1024; else printf "%.0f GB", g}')
 
-    # Suma de todos los discos, que linux-victim lleva dos a proposito.
-    # -U es obligatorio: con la maquina en marcha, qemu-img no puede tomar el
-    # cerrojo de escritura sobre su propio disco y falla sin dar el tamano.
+    # -U permite leer el disco con la maquina encendida.
     discos=""
     for d in $(virsh domblklist "$vm" --details 2>/dev/null | awk '$2=="disk" {print $4}'); do
         [ -f "$d" ] || continue
-        # Se lee el JSON de verdad y no con grep: cuando la imagen tiene una
-        # instantanea interna, la salida incluye un virtual-size anidado que es
-        # el de la instantanea, y coger el primero devolvia el tamano ocupado en
-        # lugar del tamano del disco.
+        # El JSON incluye tambien el tamano de las instantaneas.
         tam=$(qemu-img info -U --output=json "$d" 2>/dev/null \
               | python3 -c 'import json,sys; print(json.load(sys.stdin)["virtual-size"])' 2>/dev/null)
         [ -n "$tam" ] || continue

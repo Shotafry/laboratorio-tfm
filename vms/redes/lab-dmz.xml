@@ -1,6 +1,4 @@
-<!-- Zona desmilitarizada. Alcanzable desde el atacante, es el punto de entrada.
-     El rango .200-.250 queda libre de DHCP para las direcciones estaticas de
-     los contenedores conectados por macvlan. -->
+<!-- Red expuesta, accesible desde el atacante. -->
 <network>
   <name>lab-dmz</name>
   <forward mode='open'/>

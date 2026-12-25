@@ -1,24 +1,11 @@
 #!/usr/bin/env bash
-#
-# Crea la victima Linux del segmento corporativo.
-#
-# Dos discos. El primero es el sistema. El segundo, de 4 GB, es el que se
-# adquiere con dc3dd y se analiza en Autopsy durante el ejercicio forense, y por
-# eso se deja fuera del particionado automatico del instalador.
+# Crea linux-victim, el servidor Debian de la red corporativa.
+# Tiene un segundo disco de 4 GB para el ejercicio de analisis forense.
 
 set -euo pipefail
 
 NOMBRE="linux-victim"
-# LAS IMAGENES SE BUSCAN EN EL ALMACEN DEL LABORATORIO
-#
-# Antes apuntaban a la carpeta de descargas de un equipo concreto, y eso rompia
-# la reconstruccion en cualquier otro sitio. Peor: el 15 de agosto de 2026 un
-# `virsh undefine --remove-all-storage` se llevo por delante dos ISO que estaban
-# montadas como lector, y eran descargas del usuario y no del laboratorio.
-#
-# Desde entonces las imagenes viven en /var/lib/libvirt/isos marcadas como
-# inmutables, y se traen con `iso-al-laboratorio`. Si falta alguna, el guion lo
-# dice y para, en lugar de arrancar una maquina sin instalador.
+# Las imagenes se leen del almacen del laboratorio. Se copian con iso-al-laboratorio.
 ALMACEN=/var/lib/libvirt/isos
 ISO="$ALMACEN/debian-13.1.0-amd64-DVD-1.iso"
 DISCO="/var/lib/libvirt/images/${NOMBRE}.qcow2"
@@ -33,8 +20,7 @@ curl -sf -o /dev/null "$PRESEED" \
 
 if virsh dominfo "$NOMBRE" >/dev/null 2>&1; then
     echo "La maquina $NOMBRE ya existe. Para rehacerla:"
-    # Nunca con --remove-all-storage: libvirt borra todo el almacenamiento
-    # del dominio, incluidas las ISO montadas como lector de solo lectura.
+    # No usar --remove-all-storage: borra tambien las ISO montadas.
     echo "  virsh destroy $NOMBRE; virsh undefine $NOMBRE"
     echo "  rm -f $DISCO"
     exit 1

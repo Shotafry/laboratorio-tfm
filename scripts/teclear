@@ -1,15 +1,7 @@
 #!/usr/bin/env python3
 """Escribe texto en la consola de una maquina virtual, tecla a tecla.
 
-Hace falta cuando una maquina no tiene red y hay que escribir algo en su
-pantalla: una credencial en el inicio de sesion, una orden en un instalador. Sin
-red no hay administracion remota ni agente, y la pantalla es la unica via.
-
-Envia pulsaciones al emulador, no caracteres, que es lo que espera el teclado
-virtual de la maquina. Traduce segun la disposicion espanola, que es la que
-tienen todas las maquinas del laboratorio.
-
-Sirve cuando la maquina aun no tiene red y la pantalla es la unica via.
+Sirve para maquinas sin red. Usa la disposicion de teclado espanola.
 
 Uso:
     teclear ws01 "Administrador"
@@ -37,8 +29,7 @@ CON_MAYUSCULA = {
     ";": "KEY_COMMA", ":": "KEY_DOT", "_": "KEY_SLASH", ">": "KEY_102ND",
 }
 
-# Cada especial es una lista de teclas que se envian a la vez, asi que sirve
-# igual para una tecla suelta que para una combinacion.
+# Combinaciones de teclas que se envian a la vez.
 ESPECIALES = {
     "--tabulador": ["KEY_TAB"],
     "--entrar": ["KEY_ENTER"],
@@ -54,10 +45,7 @@ ESPECIALES = {
 def pulsar(maquina: str, *teclas: str) -> None:
     subprocess.run(["virsh", "send-key", maquina, "--codeset", "linux", *teclas],
                    capture_output=True)
-    # Tras una combinacion se espera mas. Si la siguiente pulsacion llega
-    # demasiado pronto, la maquina puede verla mientras todavia cree que el
-    # modificador sigue bajado, y el caracter se pierde. Pasa justo con una
-    # mayuscula despues de seleccionar todo.
+    # Tras una combinacion se espera mas, para que la maquina suelte el modificador.
     time.sleep(0.35 if len(teclas) > 1 else 0.12)
 
 

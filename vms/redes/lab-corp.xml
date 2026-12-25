@@ -1,5 +1,4 @@
-<!-- Red corporativa. No es alcanzable desde el segmento del atacante: solo se
-     llega pivotando desde un host comprometido de la DMZ. -->
+<!-- Red corporativa. Solo es accesible desde la red expuesta y desde vigilancia. -->
 <network>
   <name>lab-corp</name>
   <forward mode='open'/>

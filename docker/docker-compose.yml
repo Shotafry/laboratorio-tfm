@@ -1,33 +1,12 @@
-# REMEDIACION DE P-6, hallazgo de la priorizacion de vulnerabilidades.
-#
-# Las imagenes van fijadas por digest y no solo por etiqueta. Una etiqueta movil
-# como latest o stable puede traer otra imagen manana sin que nadie toque este
-# fichero, y entonces una medicion de antes y despues deja de ser comparable:
-# no se sabe si cambio la configuracion o cambio el objeto medido.
-#
-# Es el mismo criterio que la cadena de integracion aplica a
-# sus herramientas, y que este laboratorio no se aplicaba a si mismo.
-#
-# La etiqueta se conserva delante del digest para que se pueda leer que version
-# es sin resolver el hash. Docker usa el digest.
-#
-# Para actualizar una imagen a proposito: docker pull de la etiqueta, leer el
-# nuevo digest con docker image inspect, y cambiarlo aqui en un commit propio.
+# Las imagenes se fijan por digest para que no cambien sin un commit.
+# Para actualizar una: docker pull, docker image inspect y sustituir el digest.
 
-# Servicios del laboratorio, agrupados por perfil.
-#
-# Ningun perfil arranca solo: se levantan con "lab up <perfil>" segun la fase de
-# trabajo, porque todo junto no cabe en memoria.
-#
-# Las redes apuntan por nombre a los puentes que ya ha creado libvirt, de modo
-# que los contenedores quedan en el mismo dominio de difusion que las maquinas
-# virtuales de su segmento.
+# Servicios de la red expuesta. Se arrancan por perfil con "lab up <perfil>".
+# La red usa el puente br-dmz, el mismo que las maquinas virtuales.
 
 name: cyber-lab
 
 services:
-
-  # --- DMZ: lo que el atacante ve primero -------------------------------
 
   dvwa:
     image: vulnerables/web-dvwa:latest@sha256:dae203fe11646a86937bf04db0079adef295f426da68a92b40e3b181f337daa7
@@ -49,14 +28,9 @@ services:
       dmz:
         ipv4_address: 10.10.20.21
 
-  # Servidor web propio del laboratorio. Es el sujeto del ejercicio de bastionado:
-  # se mide su configuracion antes y despues del bastionado, se le aplican las
-  # cabeceras de seguridad y se compara la nota.
-  #
-  # De conf.d, nginx carga TODOS los ficheros .conf, asi que las dos versiones
-  # de la configuracion se guardan como .plantilla y el guion
-  # el ejercicio de bastionado consiste en copiar la elegida a activo.conf. Con las dos
-  # como .conf, las dos declaran listen 80 default_server y nginx no arranca.
+  # Servidor web para el ejercicio de bastionado. nginx carga todos los .conf de
+  # conf.d, por eso las dos versiones se guardan como .plantilla y se copia la
+  # elegida a activo.conf.
   nginx-dmz:
     image: nginx:stable-alpine@sha256:97d490c12ba55b4946b01546d1c3ed324e8d41ab1c9fcb2a616aa470620e5b46
     container_name: nginx-dmz
@@ -65,13 +39,9 @@ services:
     volumes:
       - ./nginx/conf.d:/etc/nginx/conf.d:ro
       - ./nginx/html:/usr/share/nginx/html:ro
-      # Las claves privadas viven fuera del repositorio, en la distro. Una clave
-      # en git es lo que la etapa de secretos existe para encontrar.
+      # Certificados emitidos por proteccion/emitir-certificados.sh.
       - /var/lib/cyber-lab/certs:/etc/nginx/certs:ro
-      # El registro de acceso sale del contenedor a un directorio de la distro,
-      # que es donde lo lee el agente del sistema de gestion de eventos. La
-      # alternativa seria meter un agente dentro del contenedor, y entonces la
-      # imagen del servidor deja de ser la del fabricante.
+      # El agente de Wazuh del anfitrion lee el registro desde esta ruta.
       - /var/log/cyber-lab/nginx:/var/log/nginx
     networks:
       dmz:

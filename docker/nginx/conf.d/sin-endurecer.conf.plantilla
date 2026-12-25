@@ -1,11 +1,5 @@
-# Configuracion inicial del servidor web de la DMZ.
-#
-# A proposito SIN endurecer: sin cabeceras de seguridad, con la version del
-# servidor a la vista y con listado de directorios. Es el punto de partida del
-# ejercicio de bastionado, donde se mide la configuracion, se aplica el endurecimiento
-# y se vuelve a medir para comparar.
-#
-# La version endurecida vive en endurecido.conf.plantilla y se activa cuando toca.
+# nginx sin bastionar: version visible, sin cabeceras de seguridad y con listado
+# de directorios. Es el punto de partida del ejercicio de bastionado.
 
 server {
     listen 80 default_server;
@@ -13,28 +7,21 @@ server {
 
     root /usr/share/nginx/html;
 
-    # El registro va a fichero y no solo a la salida estandar, porque el agente
-    # del sistema de gestion de eventos lee ficheros. El directorio esta montado
-    # desde la distro, de modo que el agente del anfitrion lo ve sin necesidad
-    # de instalar un agente dentro del contenedor.
-    #
-    # El formato es el combinado, que es el que los decodificadores que trae
-    # Wazuh saben leer. Con un formato propio los eventos llegarian sin
-    # descomponer y las reglas de nginx no dispararian.
+    # El agente de Wazuh del anfitrion lee estos ficheros. El formato combined es el
+    # que interpretan los decodificadores de Wazuh.
     access_log /var/log/nginx/access.log combined;
     error_log  /var/log/nginx/error.log warn;
 
     index index.html;
 
-    # Deja ver la version exacta del servidor en cada respuesta y en las paginas
-    # de error. Es lo primero que recoge el reconocimiento.
+    # Muestra la version del servidor.
     server_tokens on;
 
     location / {
         try_files $uri $uri/ =404;
     }
 
-    # Listado de directorios abierto. Un clasico de las auditorias.
+    # Listado de directorios.
     location /backup/ {
         autoindex on;
         autoindex_exact_size off;

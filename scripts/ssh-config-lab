@@ -1,11 +1,4 @@
-# Acceso a las maquinas del laboratorio desde el host.
-#
-# Se instala en /root/.ssh/config.
-#
-# Que la clave y las opciones vivan aqui, y no en la linea de ordenes, no es
-# cosmetica: ttyd usa -i para su propia interfaz de escucha y, al permutar
-# argumentos, se quedaba con la clave destinada a ssh. El resultado era una
-# sesion que moria al instante sin explicacion visible.
+# Acceso por SSH a las maquinas del laboratorio. Se copia a /root/.ssh/config.
 
 Host *
     User analista

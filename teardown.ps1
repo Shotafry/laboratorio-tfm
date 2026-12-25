@@ -1,26 +1,11 @@
 <#
 .SYNOPSIS
-    Destruye el laboratorio entero, enumerando antes lo que va a desaparecer.
+    Elimina el laboratorio.
 
 .DESCRIPTION
-    POR QUE ENUMERA ANTES
-
-    Porque una orden de borrado no sabe lo que te importa. Durante el montaje de
-    este laboratorio, una orden del hipervisor con la opcion de borrar el
-    almacenamiento asociado se llevo por delante dos imagenes de instalacion que
-    no eran del laboratorio: estaban montadas como lector de solo lectura y para
-    la orden eran almacenamiento asociado igual que el disco de la maquina.
-
-    De ahi la regla que sigue este guion: primero se dice en voz alta que va a
-    desaparecer, con su tamano, y despues se pregunta. Escribir el nombre exacto
-    de la distro es la confirmacion, no un si o un no, para que no se conteste
-    de memoria.
-
-    QUE NO HACE
-
-    No toca las imagenes de instalacion salvo que se lo pidas con -TambienIsos, y
-    no borra nada fuera de la raiz que se le indica. Si la raiz parece peligrosa,
-    se niega.
+    Muestra lo que se va a borrar y su tamano, y pide escribir el nombre de la
+    distribucion para confirmar. No borra las imagenes de instalacion salvo con
+    -TambienIsos, ni nada fuera de la carpeta indicada en -Raiz.
 
 .PARAMETER Raiz
     Donde vive el laboratorio. Por defecto C:\cyber-lab.
@@ -29,11 +14,10 @@
     Nombre de la distro de WSL. Por defecto cyber-lab.
 
 .PARAMETER TambienIsos
-    Borra tambien la carpeta de imagenes de instalacion. No es lo normal: son
-    descargas tuyas y volver a bajarlas son gigas.
+    Borra tambien la carpeta de imagenes de instalacion.
 
 .PARAMETER Simular
-    Enumera lo que haria y no borra nada.
+    Muestra lo que se borraria, sin borrar nada.
 
 .EXAMPLE
     .\teardown.ps1 -Simular
@@ -58,8 +42,7 @@ function Tamano {
     return [math]::Round($s / 1GB, 1)
 }
 
-# ------------------------------------------------ la raiz no puede ser cualquier cosa
-# Un parametro mal escrito no puede acabar borrando el perfil del usuario.
+# Rutas que no se pueden borrar.
 $prohibidas = @(
     $env:SystemDrive + '\',
     $env:SystemRoot,
@@ -72,7 +55,7 @@ $prohibidas = @(
 $raizNormal = (Join-Path $Raiz '').TrimEnd('\')
 foreach ($p in $prohibidas) {
     if ($raizNormal -ieq $p.TrimEnd('\')) {
-        Write-Host ("La raiz indicada es {0}, y eso no es un laboratorio." -f $Raiz) -ForegroundColor Red
+        Write-Host ("La ruta {0} no es una carpeta de laboratorio." -f $Raiz) -ForegroundColor Red
         Write-Host 'Este guion no borra rutas del sistema ni perfiles de usuario.' -ForegroundColor Red
         exit 1
     }
@@ -82,9 +65,9 @@ if ($raizNormal.Split('\').Count -lt 2 -or $raizNormal.Length -lt 6) {
     exit 1
 }
 
-# ------------------------------------------------------------ que hay que borrar
+# Contenido que se va a borrar.
 Write-Host ''
-Write-Host 'ESTO ES LO QUE VA A DESAPARECER' -ForegroundColor Yellow
+Write-Host 'Se va a borrar:' -ForegroundColor Yellow
 Write-Host ''
 
 $piezas = @()
@@ -109,8 +92,7 @@ if ($hayDistro) {
     Write-Host ("  La distro '{0}' no existe en este equipo." -f $Distro) -ForegroundColor DarkGray
 }
 
-# La carpeta wsl no entra en este bucle: es donde vive el disco de la distro, y
-# ya esta contada arriba. Sumarla otra vez daba el doble de gigas de los que hay.
+# La carpeta wsl ya esta contada con la distribucion.
 foreach ($sub in @('capturas', 'artefactos', 'trabajo')) {
     $ruta = Join-Path $Raiz $sub
     if (Test-Path $ruta) {
@@ -175,12 +157,12 @@ if ($hayDistro) {
     & wsl.exe --unregister $Distro
     if ($LASTEXITCODE -ne 0) {
         Write-Host 'La distro no se ha podido retirar. Se detiene aqui, sin borrar carpetas.' -ForegroundColor Red
-        Write-Host 'Borrar el disco de una distro registrada deja WSL en un estado raro.' -ForegroundColor Red
+        Write-Host 'Borrar el disco de una distro registrada deja WSL en un estado inconsistente.' -ForegroundColor Red
         exit 1
     }
 }
 
-# Al retirar la distro, WSL borra su disco pero deja la carpeta. Se quita aqui.
+# WSL borra el disco pero deja la carpeta.
 $carpetaDistro = Join-Path $Raiz 'wsl'
 if ((Test-Path $carpetaDistro) -and $hayDistro) {
     Write-Host ("Borrando {0}" -f $carpetaDistro) -ForegroundColor Cyan
@@ -195,7 +177,7 @@ foreach ($p in $piezas) {
     }
 }
 
-# Comprobar despues, que es la diferencia entre borrar y haber borrado.
+# Comprueba que no queda nada.
 $quedan = @()
 if (-not $hayDistro) { } else {
     try {

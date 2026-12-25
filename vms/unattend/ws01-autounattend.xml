@@ -1,21 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  Instalacion desatendida de ws01, el puesto de trabajo del laboratorio.
-
-  Windows 11 Pro, y Pro a proposito: la edicion Home no puede unirse a un
-  dominio, asi que con ella no habria puesto de trabajo que atacar ni sobre el
-  que aplicar directivas.
-
-  Windows 11 se niega a instalarse sin modulo de plataforma segura ni arranque
-  seguro, y aqui no hay ninguno de los dos: el firmware es el OVMF sin arranque
-  seguro porque su variante con arranque seguro usa el modo de gestion del
-  sistema, que KVM anidado dentro de WSL2 no soporta. La comprobacion se salta
-  desde el propio instalador escribiendo las marcas que el mismo consulta, antes
-  de que llegue a mirar el equipo.
-
-  Igual que dc01: disco SATA y tarjeta e1000e para no inyectar controladores
-  durante la instalacion.
--->
+<!-- Instalacion desatendida de ws01: Windows 11 Pro. La edicion Home no puede unirse
+     a un dominio. -->
 <unattend xmlns="urn:schemas-microsoft-com:unattend">
 
   <settings pass="windowsPE">
@@ -35,20 +20,8 @@
                processorArchitecture="amd64"
                publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
 
-      <!--
-        El instalador de Windows 11 consulta esta clave antes de comprobar los
-        requisitos del equipo. Cada marca desactiva una comprobacion.
-
-        La que hace falta de verdad es la del arranque seguro, porque el firmware
-        va sin el. El modulo de plataforma segura si esta: libvirt anade uno
-        emulado de version 2.0 al declarar el perfil de Windows 11, asi que esa
-        comprobacion se pasaria igual. Las demas van por prudencia: un instalador
-        que se detiene a mitad deja la maquina sin sistema, y repetir cuesta
-        media hora.
-
-        Esto no elude ninguna licencia. Windows queda sin activar, que es lo que
-        corresponde a un laboratorio de evaluacion.
-      -->
+      <!-- Omite las comprobaciones de requisitos de Windows 11. La maquina no tiene
+           arranque seguro porque KVM anidado en WSL2 no lo admite. -->
       <RunSynchronous>
         <RunSynchronousCommand wcm:action="add" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
           <Order>1</Order>
@@ -144,17 +117,7 @@
       </ImageInstall>
 
       <UserData>
-        <!--
-          Clave generica de instalacion de Windows 11 Pro, publicada por
-          Microsoft para elegir edicion durante la instalacion. No activa nada:
-          el sistema queda sin activar, que es lo que corresponde a un
-          laboratorio de evaluacion.
-
-          Hace falta porque esta imagen contiene once ediciones. Sin clave, el
-          instalador se detiene a preguntar cual quiere instalarse y la
-          instalacion desatendida deja de serlo. El ISO de evaluacion de Windows
-          Server no tiene este problema porque trae una sola edicion.
-        -->
+        <!-- Clave generica publicada por Microsoft para elegir la edicion. No activa Windows. -->
         <ProductKey>
           <Key>VK7JG-NPHTM-C97JM-9MPGT-3V66T</Key>
           <WillShowUI>OnError</WillShowUI>
@@ -180,13 +143,7 @@
                processorArchitecture="amd64"
                publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
       <RunSynchronous>
-        <!--
-          Windows 11 exige conexion a Internet y cuenta de Microsoft para
-          terminar la primera configuracion. El laboratorio esta aislado a
-          proposito, asi que se habilita la salida que permite continuar con una
-          cuenta local. Sin esto la maquina se queda esperando una red que nunca
-          va a tener.
-        -->
+        <!-- Permite terminar la configuracion con una cuenta local y sin Internet. -->
         <RunSynchronousCommand wcm:action="add" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
           <Order>1</Order>
           <Description>Permitir cuenta local sin conexion</Description>
@@ -232,19 +189,8 @@
         <SkipUserOOBE>true</SkipUserOOBE>
       </OOBE>
 
-      <!--
-        Windows 11 cliente no se comporta como Windows Server aqui. Poner la
-        contrasena del administrador integrado le asigna una clave, pero deja la
-        cuenta deshabilitada. Si el fichero de respuestas no crea ademas una
-        cuenta local, la maquina termina la instalacion sin ninguna cuenta con
-        la que iniciar sesion: la pantalla de acceso responde que la cuenta esta
-        deshabilitada, las ordenes de primer inicio no llegan a ejecutarse y el
-        equipo se queda sin direccion ni administracion remota.
-
-        Por eso se crea una cuenta local de trabajo, y la primera orden de inicio
-        activa el administrador integrado para que las dos maquinas Windows se
-        manejen igual.
-      -->
+      <!-- Windows 11 deja deshabilitado el administrador integrado, asi que hace falta una
+           cuenta local. -->
       <UserAccounts>
         <AdministratorPassword>
           <Value>CyberLab.2026</Value>
@@ -275,27 +221,21 @@
       </AutoLogon>
 
       <FirstLogonCommands>
-        <!-- El administrador integrado viene deshabilitado en Windows 11
-             cliente. Se activa para que dc01 y ws01 se manejen con la misma
-             cuenta y las herramientas del laboratorio no tengan que distinguir. -->
+        <!-- Activa el administrador integrado, para usar la misma cuenta que en dc01. -->
         <SynchronousCommand wcm:action="add" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
           <Order>1</Order>
           <Description>Activar el administrador integrado</Description>
           <CommandLine>net user Administrador /active:yes</CommandLine>
         </SynchronousCommand>
 
-        <!-- Direccion fija del segmento corporativo. El servidor de nombres es
-             dc01, porque un equipo que no resuelve los registros de servicio del
-             dominio no encuentra a quien pedirle la union. -->
+        <!-- Direccion fija. El DNS es dc01, necesario para unirse al dominio. -->
         <SynchronousCommand wcm:action="add" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
           <Order>2</Order>
           <Description>Direccionamiento fijo</Description>
           <CommandLine>powershell -NoProfile -ExecutionPolicy Bypass -Command "$a=Get-NetAdapter | Where-Object Status -eq 'Up' | Select-Object -First 1; New-NetIPAddress -InterfaceIndex $a.ifIndex -IPAddress 10.10.30.30 -PrefixLength 24 -DefaultGateway 10.10.30.1; Set-DnsClientServerAddress -InterfaceIndex $a.ifIndex -ServerAddresses 10.10.30.10"</CommandLine>
         </SynchronousCommand>
 
-        <!-- Administracion remota. En Windows es la unica via razonable de
-             manejar la maquina, porque por la consola grafica no llega la tecla
-             de tercer nivel y las rutas salen escritas con apostrofes. -->
+        <!-- Administracion remota (WinRM). -->
         <SynchronousCommand wcm:action="add" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
           <Order>3</Order>
           <Description>Administracion remota</Description>
@@ -308,26 +248,21 @@
           <CommandLine>powershell -NoProfile -ExecutionPolicy Bypass -Command "$m=Get-ChildItem -Path (Get-PSDrive -PSProvider FileSystem).Root -Filter 'qemu-ga-x86_64.msi' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1; if ($m) { Start-Process msiexec -ArgumentList '/i',$m.FullName,'/qn','/norestart' -Wait }"</CommandLine>
         </SynchronousCommand>
 
-        <!-- Responder al eco permite comprobar la segmentacion desde el atacante
-             sin desactivar el cortafuegos de la maquina. -->
+        <!-- Permite responder a ping para comprobar la segmentacion. -->
         <SynchronousCommand wcm:action="add" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
           <Order>5</Order>
           <Description>Reglas de cortafuegos del laboratorio</Description>
           <CommandLine>powershell -NoProfile -ExecutionPolicy Bypass -Command "Enable-NetFirewallRule -Name FPS-ICMP4-ERQ-In -ErrorAction SilentlyContinue; Enable-NetFirewallRule -DisplayGroup 'Escritorio remoto' -ErrorAction SilentlyContinue"</CommandLine>
         </SynchronousCommand>
 
-        <!-- Otra diferencia entre Windows Server y Windows cliente: el cliente
-             viene sin permitir la ejecucion de guiones, asi que el perfil de
-             contexto del prompt no llegaria a cargarse nunca y las consolas
-             saldrian sin cabecera. -->
+        <!-- Windows 11 no permite ejecutar guiones por defecto. -->
         <SynchronousCommand wcm:action="add" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
           <Order>6</Order>
           <Description>Permitir la ejecucion de guiones locales</Description>
           <CommandLine>powershell -NoProfile -ExecutionPolicy Bypass -Command "Set-ExecutionPolicy RemoteSigned -Scope LocalMachine -Force"</CommandLine>
         </SynchronousCommand>
 
-        <!-- Contexto del prompt: el nombre de la maquina y la fecha con segundos
-             quedan a la vista en cada consola. -->
+        <!-- Muestra en el prompt el nombre de la maquina y la hora. -->
         <SynchronousCommand wcm:action="add" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
           <Order>7</Order>
           <Description>Contexto del prompt</Description>

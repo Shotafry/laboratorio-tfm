@@ -1,26 +1,10 @@
 <#
 .SYNOPSIS
-    Comprueba si este equipo puede levantar el laboratorio, y dice que falta.
+    Comprueba los requisitos del laboratorio sin modificar el equipo.
 
 .DESCRIPTION
-    No instala nada y no modifica nada. Solo mira.
-
-    POR QUE EXISTE
-
-    Porque los requisitos de un laboratorio asi no se descubren leyendo, se
-    descubren fallando. Sin esta comprobacion previa el recorrido es: creas la
-    distro, instalas medio entorno, y a la tercera maquina te enteras de que el
-    arranque seguro impide la virtualizacion anidada. Entonces hay que deshacer.
-
-    Cada comprobacion dice tres cosas: que mira, que ha encontrado y que hacer si
-    falla. Un comprobador que solo dice MAL obliga a buscar por tu cuenta lo que
-    el ya sabe.
-
-    QUE ES BLOQUEANTE Y QUE NO
-
-    Bloqueante es lo que impide que el laboratorio arranque. Aviso es lo que lo
-    hace incomodo pero posible: menos memoria de la comoda, o las imagenes de
-    instalacion sin descargar todavia.
+    Cada comprobacion muestra OK, AVISO o FALTA, el valor encontrado y como
+    corregirlo. Solo FALTA impide instalar el laboratorio.
 
 .PARAMETER Raiz
     Donde va a vivir el laboratorio. Por defecto C:\cyber-lab.
@@ -77,8 +61,7 @@ if ($build -ge 19041) {
 }
 
 # ------------------------------------------------------- 2. Virtualizacion
-# Se mira en el firmware y no en si Hyper-V esta instalado: son cosas distintas
-# y confundirlas manda a desactivar Hyper-V cuando el problema esta en la BIOS.
+# Se consulta el firmware y no Hyper-V, que es un componente distinto.
 $cs = Get-CimInstance Win32_ComputerSystem
 if ($cs.HypervisorPresent) {
     Resultado 'Virtualizacion' 'ok' 'hay un hipervisor activo en el equipo'
@@ -94,9 +77,7 @@ if ($cs.HypervisorPresent) {
 }
 
 # --------------------------------------------------------- 3. Arranque seguro
-# En muchos equipos el arranque seguro y la virtualizacion anidada no conviven,
-# y el sintoma no aparece al arrancar sino mas tarde: una maquina se niega a usar
-# aceleracion por hardware y no dice por que.
+# En muchos equipos el arranque seguro impide la virtualizacion anidada.
 try {
     $sb = Confirm-SecureBootUEFI -ErrorAction Stop
     if ($sb) {
@@ -106,10 +87,7 @@ try {
         Resultado 'Arranque seguro' 'ok' 'desactivado, que es lo que conviene aqui'
     }
 } catch {
-    # Distinguir los dos motivos importa. Uno es que el equipo no arranca por
-    # UEFI, y entonces la comprobacion no aplica. El otro es que la sesion no
-    # tiene privilegios para preguntarlo, y entonces no se sabe. Tragar los dos
-    # y decir OK seria afirmar algo sin haberlo comprobado.
+    # Distingue entre un equipo sin UEFI y una sesion sin permisos.
     if ($_.Exception.Message -match 'not supported|no es compatible') {
         Resultado 'Arranque seguro' 'ok' 'el equipo no arranca por UEFI, asi que no aplica'
     } else {
@@ -123,7 +101,7 @@ $wsl = Get-Command wsl.exe -ErrorAction SilentlyContinue
 if (-not $wsl) {
     Resultado 'WSL' 'mal' 'no esta instalado' 'Instalalo con: wsl --install'
 } else {
-    # La salida de wsl.exe viene en UTF-16, y sin esto llega troceada con nulos.
+    # wsl.exe escribe en UTF-16.
     $anterior = [Console]::OutputEncoding
     try {
         [Console]::OutputEncoding = [System.Text.Encoding]::Unicode
@@ -142,7 +120,7 @@ if (-not $wsl) {
         Resultado 'Distro del laboratorio' 'ok' 'cyber-lab ya existe en este equipo'
     } else {
         Resultado 'Distro del laboratorio' 'aviso' 'todavia no existe' `
-            'Se crea en el paso 1 de ARRANQUE.md. No es un fallo si aun no has llegado.'
+            'Se crea durante la instalacion. Ver docs/instalacion.md.'
     }
 }
 
@@ -230,8 +208,8 @@ if ($script:Avisos -gt 0) {
     $aviso = if ($script:Avisos -eq 1) { 'Nada impide arrancar. Queda un aviso, que conviene leer.' }
              else { "Nada impide arrancar. Quedan {0} avisos, que conviene leer." -f $script:Avisos }
     Write-Host $aviso -ForegroundColor Yellow
-    Write-Host 'Sigue por el paso 1 de ARRANQUE.md.' -ForegroundColor Cyan
+    Write-Host 'Continua con docs/instalacion.md.' -ForegroundColor Cyan
     exit 0
 }
-Write-Host 'Todo en orden. Sigue por el paso 1 de ARRANQUE.md.' -ForegroundColor Green
+Write-Host 'Requisitos correctos. Continua con docs/instalacion.md.' -ForegroundColor Green
 exit 0

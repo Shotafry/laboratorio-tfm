@@ -1,41 +1,15 @@
 #!/usr/bin/env python3
-"""Respuesta activa que bloquea una direccion de origen con nftables.
+"""Respuesta activa de Wazuh que bloquea una IP de origen con nftables.
 
-POR QUE HIZO FALTA ESCRIBIRLO
+Sustituye a firewall-drop, que busca iptables, ipfw o pf y en un sistema que solo
+tiene nftables termina sin error y sin bloquear nada.
 
-El bloqueo que trae Wazuh, `firewall-drop`, busca iptables, ipfw o pf y usa el
-primero que encuentre. La maquina corporativa del laboratorio es una Debian 13
-que solo trae nft, asi que el guion no encuentra ninguna de las tres.
+Protocolo: Wazuh envia por la entrada estandar un JSON con la orden (add o
+delete) y la alerta. La IP esta en parameters.alert.data.srcip. Tras un add, el
+guion responde check_keys y espera continue o abort. Sin esa respuesta, Wazuh no
+programa el delete y el bloqueo no caduca.
 
-Lo que hace entonces no es fallar de forma visible. Escribe una linea en su
-propio registro y termina, y el gestor de eventos da la respuesta por ejecutada
-porque el proceso salio sin error. Desde el panel se ve una alerta con su
-respuesta activa asociada, y en la maquina no hay ninguna regla.
-
-Es el mismo modo de fallo que el filtro del diario y que el escaner que devuelve
-vacio: el sistema informa de lo que intento, no de lo que consiguio.
-
-COMO HABLA EL GESTOR CON ESTE GUION
-
-Por la entrada estandar llega un objeto JSON con la orden, `add` o `delete`, y
-la alerta completa. La direccion a bloquear esta en parameters.alert.data.srcip.
-El gestor invoca `add` al dispararse la regla y `delete` cuando vence el plazo.
-
-Ante `add` hay que contestar, y no basta con actuar. El guion devuelve una
-consulta `check_keys` con la clave que va a bloquear, y espera la respuesta:
-`continue` para seguir o `abort` para no hacer nada. Es asi como el ejecutor
-sabe que la respuesta es de las que caducan y anota el plazo para volver con
-`delete`.
-
-Un guion que bloquea y termina sin contestar funciona a medias, y de la forma
-peor: el bloqueo se pone y no se retira nunca. La regla queda en el cortafuegos
-y el unico rastro de que deberia haber caducado es su ausencia en el registro.
-
-DONDE ESCRIBE LA REGLA
-
-En una tabla propia, `inet wazuh_ar`, con su cadena colgada del gancho de
-entrada. No toca la configuracion de red que la maquina ya tenga: si algo sale
-mal, se borra la tabla entera y el sistema queda como estaba.
+Las reglas se crean en una tabla propia, inet wazuh_ar.
 """
 import json
 import subprocess

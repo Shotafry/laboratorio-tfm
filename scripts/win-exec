@@ -1,15 +1,5 @@
 #!/usr/bin/env python3
-"""Ejecuta una orden de PowerShell dentro de una maquina Windows del laboratorio.
-
-Es el equivalente de vm-exec para el lado Windows. Nace porque el agente de
-QEMU no llega a conectar en Windows Server sin los controladores de virtio, y
-porque manejar una maquina Windows tecleando en la consola web es inviable: la
-disposicion de teclado se come los caracteres del tercer nivel, asi que una ruta
-como C:\\Windows llega escrita como C:'Windows.
-
-La administracion remota de Windows si acepta el texto tal cual, sin pasar por
-ningun teclado. Solo esta activa dentro del laboratorio y sobre el segmento
-corporativo, que es una red aislada del exterior.
+"""Ejecuta PowerShell en una maquina Windows del laboratorio a traves de WinRM.
 
 Uso:
     win-exec dc01 "Get-ComputerInfo | Select-Object CsName, OsName"
@@ -33,11 +23,8 @@ MAQUINAS = {
 USUARIO = "Administrador"
 CLAVE = "CyberLab.2026"
 
-# La administracion remota no ejecuta el guion: se lo pasa a PowerShell en la
-# linea de ordenes, codificado en UTF-16 y en base64. Eso multiplica su tamano
-# por algo menos de tres, y la linea de ordenes de Windows se corta pasados unos
-# 8.000 caracteres. Por encima de este umbral el guion se sube a la maquina por
-# trozos y se ejecuta alli, que no tiene limite.
+# La linea de ordenes de Windows admite unos 8.000 caracteres y el guion se envia
+# codificado. A partir de este limite se sube por trozos y se ejecuta en la maquina.
 LIMITE_EN_LINEA = 2500
 TROZO = 1800
 
@@ -59,9 +46,7 @@ def subir_y_ejecutar(sesion, guion: str):
         if r.status_code != 0:
             return r
 
-    # Se reconstruye el fichero y se ejecuta con punto para que las funciones y
-    # variables que defina queden en el ambito actual, igual que si estuviera
-    # escrito en linea.
+    # Se ejecuta con punto para mantener las funciones y variables en el ambito actual.
     return sesion.run_ps(
         f"[IO.File]::WriteAllBytes('{ps1}', "
         f"[Convert]::FromBase64String((Get-Content '{b64}' -Raw)));"
@@ -88,8 +73,7 @@ def main() -> int:
     else:
         p.error("indica una orden o un fichero")
 
-    # Sin esto, PowerShell devuelve el flujo de progreso serializado en XML y
-    # entierra la salida util bajo cien lineas de ruido.
+    # Evita que PowerShell devuelva el progreso serializado en XML.
     guion = "$ProgressPreference = 'SilentlyContinue'\n" + guion
 
     sesion = winrm.Session(f"http://{ip}:5985/wsman", auth=(args.usuario, args.clave), transport="ntlm")

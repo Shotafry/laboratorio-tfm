@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
-#
-# Imprime la fecha y hora en español, sin depender de que la maquina tenga la
-# localizacion instalada. El anfitrion del laboratorio no la trae, asi que date
-# devuelve "Sunday" y "August", que en un registro en español desentona.
-#
-# Se usa como:  source sello-es.sh; sello_es
-# o directamente:  bash sello-es.sh
+# Imprime la fecha y la hora en espanol sin depender del idioma del sistema.
 
 sello_es() {
     local dias=(domingo lunes martes miércoles jueves viernes sábado)

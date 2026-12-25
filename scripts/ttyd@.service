@@ -10,9 +10,7 @@ After=network.target
 
 [Service]
 Type=exec
-# systemd no define HOME en los servicios, ni siquiera para root. Sin esto, ssh
-# no encuentra /root/.ssh/config, se queda sin clave ni destino, y la sesion
-# muere al instante sin mas rastro que un codigo de salida.
+# systemd no define HOME y ssh lo necesita para leer su configuracion.
 Environment=HOME=/root
 Environment=TERM=xterm-256color
 ExecStart=/usr/local/bin/terminal-web %i

@@ -1,31 +1,13 @@
 #!/usr/bin/env bash
-# Genera las credenciales del sistema de gestion de eventos y sus resumenes.
-#
-# POR QUE NO SE DEJAN LAS DE DEMOSTRACION
-#
-# El despliegue de referencia trae usuarios de demostracion con contrasenas
-# publicadas en la documentacion: admin/SecretPassword y kibanaserver/kibanaserver.
-# Estan en internet y en cada copia del repositorio de Wazuh.
-#
-# El servicio vive en un segmento aislado, asi que el riesgo practico es bajo,
-# pero dejarlas seria justo lo que la etapa de secretos de la cadena de
-# integracion existe para encontrar. Y ademas hace que la prueba de que se
-# configuro un control de acceso valga menos.
-#
-# EL RESUMEN NO SE PUEDE ESCRIBIR A MANO
-#
-# El indexador guarda las contrasenas como resumen bcrypt en internal_users.yml.
-# El resumen se calcula con la herramienta que trae la propia imagen, no con una
-# libreria de fuera, para que el formato y el coste sean los que el producto
-# espera.
+# Genera las contrasenas de Wazuh y sustituye las de demostracion.
+# Escribe docker/wazuh/.env y config/wazuh_indexer/internal_users.yml, que git
+# ignora. El hash bcrypt se calcula con la herramienta de la propia imagen.
 set -euo pipefail
 
 DESTINO=/opt/cyber-lab/docker/wazuh
 IMAGEN=wazuh/wazuh-indexer:4.14.7
 
-# Se lee un bloque acotado y se corta con cut, no con head. Con `tr < /dev/urandom
-# | head -c` el head cierra la tuberia, tr muere con SIGPIPE, y con pipefail
-# activo eso mata el guion entero con un 141 que no dice nada.
+# Se usa cut y no head: head cierra la tuberia y pipefail detiene el guion.
 clave() { head -c 400 /dev/urandom | tr -dc 'A-Za-z0-9' | cut -c1-24; }
 
 ADMIN=$(clave)
@@ -59,8 +41,6 @@ WAZUH_API_PASSWORD=$API
 EOF
 chmod 600 "$DESTINO/.env"
 
-# El catalogo de usuarios sale siempre de la plantilla. El que se genera lleva los
-# resumenes de tus contrasenas y git no lo versiona.
 cp "$DESTINO/config/wazuh_indexer/internal_users.yml.plantilla" \
    "$DESTINO/config/wazuh_indexer/internal_users.yml"
 

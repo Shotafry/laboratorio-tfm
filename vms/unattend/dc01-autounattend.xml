@@ -1,17 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  Instalacion desatendida de dc01, el controlador de dominio del laboratorio.
-
-  Windows Setup busca un fichero llamado autounattend.xml en la raiz de
-  cualquier unidad conectada, asi que este se entrega en una imagen ISO
-  diminuta montada como segundo lector.
-
-  El disco es SATA y la tarjeta de red e1000e a proposito. Con virtio habria que
-  inyectar controladores durante la instalacion, y para lo que da de si una
-  maquina de laboratorio no compensa la complicacion. El agente de QEMU si se
-  instala despues del primer arranque, porque es la via de entrada cuando una
-  maquina se queda sin red, que ya paso una vez con Kali.
--->
+<!-- Instalacion desatendida de dc01: Windows Server 2022. -->
 <unattend xmlns="urn:schemas-microsoft-com:unattend">
 
   <settings pass="windowsPE">
@@ -164,33 +152,28 @@
       </AutoLogon>
 
       <FirstLogonCommands>
-        <!-- Direccion fija del segmento corporativo. El DNS apunta de momento al
-             cortafuegos; al promocionar el dominio pasara a apuntarse a si mismo. -->
+        <!-- Direccion fija. El DNS pasa a ser la propia maquina al crear el dominio. -->
         <SynchronousCommand wcm:action="add" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
           <Order>1</Order>
           <Description>Direccionamiento fijo</Description>
           <CommandLine>powershell -NoProfile -ExecutionPolicy Bypass -Command "$a=Get-NetAdapter | Where-Object Status -eq 'Up' | Select-Object -First 1; New-NetIPAddress -InterfaceIndex $a.ifIndex -IPAddress 10.10.30.10 -PrefixLength 24 -DefaultGateway 10.10.30.1; Set-DnsClientServerAddress -InterfaceIndex $a.ifIndex -ServerAddresses 10.10.30.1"</CommandLine>
         </SynchronousCommand>
 
-        <!-- El agente de QEMU permite ejecutar ordenes dentro de la maquina aunque
-             se quede sin red. La unidad del lector se busca, porque con tres
-             lectores conectados la letra no es predecible. -->
+        <!-- Instala el agente de QEMU. La letra de la unidad se busca porque hay tres lectores. -->
         <SynchronousCommand wcm:action="add" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
           <Order>2</Order>
           <Description>Agente invitado de QEMU</Description>
           <CommandLine>powershell -NoProfile -ExecutionPolicy Bypass -Command "$m=Get-ChildItem -Path (Get-PSDrive -PSProvider FileSystem).Root -Filter 'qemu-ga-x86_64.msi' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1; if ($m) { Start-Process msiexec -ArgumentList '/i',$m.FullName,'/qn','/norestart' -Wait }"</CommandLine>
         </SynchronousCommand>
 
-        <!-- Responder al eco permite comprobar la segmentacion desde el atacante
-             sin desactivar el cortafuegos de la maquina. -->
+        <!-- Permite responder a ping para comprobar la segmentacion. -->
         <SynchronousCommand wcm:action="add" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
           <Order>3</Order>
           <Description>Reglas de cortafuegos del laboratorio</Description>
           <CommandLine>powershell -NoProfile -ExecutionPolicy Bypass -Command "Enable-NetFirewallRule -Name FPS-ICMP4-ERQ-In -ErrorAction SilentlyContinue; Enable-NetFirewallRule -DisplayGroup 'Escritorio remoto' -ErrorAction SilentlyContinue"</CommandLine>
         </SynchronousCommand>
 
-        <!-- Contexto del prompt: el nombre de la maquina y la fecha con segundos
-             quedan a la vista en el escritorio y en cada consola. -->
+        <!-- Muestra en el prompt el nombre de la maquina y la hora. -->
         <SynchronousCommand wcm:action="add" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
           <Order>4</Order>
           <Description>Contexto del prompt</Description>

@@ -1,25 +1,12 @@
-# Emite los certificados que el indexador exige para arrancar.
+# Emite los certificados TLS de Wazuh. Se ejecuta una vez, antes del primer
+# arranque, y necesita Internet para descargar la herramienta:
 #
-# Se ejecuta UNA VEZ antes del primer arranque:
-#   lab net internet on
+#   lab net internet on soc
 #   docker compose -f generar-certificados.yml run --rm generador
 #   lab net internet off
 #
-# ESTE PASO NECESITA INTERNET, Y ES EL UNICO
-#
-# La imagen no trae la herramienta de emision dentro: la descarga de
-# packages.wazuh.com al arrancar. Sin salida al exterior se queda parada en
-# «Checking https://packages.wazuh.com/...» sin decir que esta esperando la red,
-# y no termina nunca.
-#
-# Por eso el contenedor va en el segmento del centro de operaciones y no en una
-# red propia de compose. Las cuatro redes del laboratorio son las unicas que la
-# cadena de salida del cortafuegos contempla, asi que una red creada por compose
-# no tiene salida ni con el aislamiento abierto.
-#
-# Deja los ficheros en config/wazuh_indexer_ssl_certs, que git ignora porque
-# ahi hay claves privadas. Rehacerlos obliga a borrar el volumen del indexador,
-# porque su indice de seguridad quedo firmado con la autoridad anterior.
+# Los ficheros quedan en config/wazuh_indexer_ssl_certs, que git ignora. Si se
+# vuelven a emitir hay que borrar el volumen del indexador.
 name: lab-eventos-certificados
 
 services:

@@ -1,11 +1,6 @@
+# Carga las reglas de nftables antes de que libvirt active los puentes. Sin esta
+# unidad, las redes quedan sin filtrar entre el arranque y el primer "lab up".
 [Unit]
-# Carga la politica de segmentacion antes de que libvirt levante los puentes.
-#
-# Sin esta unidad el cortafuegos solo se cargaba al invocar "lab up" o
-# "lab resume". Al reiniciarse la distro, libvirt levantaba las cuatro redes por
-# autoarranque y el reenvio quedaba activo sin ninguna regla que lo limitara.
-# Cualquier maquina arrancada a mano en esa ventana tenia via libre entre
-# segmentos, que es exactamente lo que el laboratorio existe para impedir.
 Description=Politica de segmentacion del laboratorio
 DefaultDependencies=no
 Wants=network-pre.target
@@ -18,8 +13,7 @@ Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/sbin/nft -f /opt/cyber-lab/scripts/nft/00-base.nft
 ExecReload=/usr/sbin/nft -f /opt/cyber-lab/scripts/nft/00-base.nft
-# Al parar no se vacia la tabla: dejar el laboratorio sin politica durante un
-# apagado es peor que dejarla puesta.
+# Las reglas se mantienen cargadas al parar la unidad.
 ExecStop=/bin/true
 
 [Install]

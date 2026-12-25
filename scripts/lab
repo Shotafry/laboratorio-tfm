@@ -1,15 +1,11 @@
 #!/usr/bin/env bash
+# Gestor del laboratorio. Se ejecuta dentro de la distribucion cyber-lab.
 #
-# Gestor del laboratorio.
-#
-# Punto de entrada unico para levantar, parar, pausar y comprobar el laboratorio.
-# Se ejecuta dentro de la distro cyber-lab.
-#
-#   lab up <perfil>       levanta un perfil de trabajo
-#   lab down              para todo de forma ordenada
-#   lab status            estado de redes, cortafuegos, maquinas y reloj
-#   lab pause             guarda el estado antes de hibernar el portatil
-#   lab resume            restaura y verifica que el reloj no se ha desviado
+#   lab up <perfil>       arranca un perfil
+#   lab down              para las maquinas y los contenedores
+#   lab status            estado de redes, cortafuegos, maquinas y relojes
+#   lab pause             guarda el estado antes de hibernar el equipo
+#   lab resume            recupera el estado y comprueba el reloj
 #   lab net internet on|off
 #   lab snapshot crear|listar|volver <nombre>
 #   lab console <maquina>
@@ -23,28 +19,13 @@ NFT_DIR="$LAB_DIR/scripts/nft"
 REDES=(lab-attack lab-dmz lab-corp lab-soc)
 DERIVA_MAXIMA=2.0
 
-# Maquinas por perfil.
-#
-# El de reconocimiento nacio con la atacante sola, porque se penso para la fase
-# pasiva. Pero el reconocimiento activo necesita objetivos encendidos: sin ellos
-# un escaneo devuelve una red vacia, que no demuestra nada. Se le anaden las dos
-# victimas y se dejan fuera las maquinas Windows, que son 8 GB y no entran en
-# juego hasta el movimiento lateral.
-#
-# El de explotacion si las levanta todas, que es cuando hacen falta.
+# Maquinas de cada perfil. Solo exploit incluye las dos Windows, que ocupan 8 GB.
 declare -A VMS_PERFIL=(
     [recon]="kali-attacker metasploitable2 linux-victim"
     [exploit]="kali-attacker metasploitable2 linux-victim dc01 ws01"
     [devsecops]=""
-    # El de operaciones nacio con las dos maquinas Windows dentro, pensando en
-    # que el centro de operaciones vigila el dominio. En la practica ningun
-    # ejercicio del centro de operaciones las usa, y son 16 GB que hacen falta en otro sitio:
-    # el nucleo del anfitrion se quedo sin memoria a mitad de un simulacro y
-    # mato de golpe las cinco maquinas.
-    #
-    # Lo que si hace falta es la maquina de la zona desmilitarizada, porque el
-    # atacante llega a la red corporativa pivotando desde ella y sin ella el
-    # simulacro no puede empezar.
+    # La maquina de la DMZ es necesaria: el atacante llega a la red corporativa
+    # desde ella.
     [soc]="kali-attacker metasploitable2 linux-victim"
     [gobierno]=""
 )
@@ -73,9 +54,8 @@ redes_arriba() {
             verde "  $r arrancada"
             continue
         fi
-        # Cuando WSL reinicia la distro, el puente puede sobrevivir sin que
-        # libvirt lo sepa, y entonces net-start falla con "already in use".
-        # Se retira el puente huerfano y se vuelve a intentar.
+        # Al reiniciar WSL el puente puede quedar sin libvirt y net-start falla con
+        # "already in use". Se elimina y se reintenta.
         local br="br-${r#lab-}"
         if ip link show "$br" >/dev/null 2>&1; then
             ambar "  $r: puente $br huerfano, se retira"
@@ -103,10 +83,7 @@ internet_activo() {
         && nft list chain inet lab salida_internet 2>/dev/null | grep -q accept
 }
 
-# Sin argumento abre los cuatro segmentos. Con el nombre de un segmento abre
-# solo ese, que es lo que hace falta cuando algo tiene que descargar durante
-# horas: no hay razon para que las maquinas vulnerables tengan salida mientras
-# el escaner de vulnerabilidades sincroniza su fuente.
+# Sin argumento abre las cuatro redes. Con attack, dmz, corp o soc, solo esa.
 internet_on() {
     firewall_cargado || firewall_cargar
 
@@ -125,8 +102,7 @@ internet_on() {
         return 1
     fi
 
-    # Se anaden reglas a las cadenas que 00-base.nft deja vacias, sin tocar el
-    # resto de la politica y sin borrar lo que ya hubiera abierto.
+    # Rellena las cadenas que 00-base.nft deja vacias.
     nft add rule inet lab salida_internet \
         iifname "${PUENTE[$segmento]}" oifname != { br-attack, br-dmz, br-corp, br-soc } accept
     nft add rule ip lab_nat postrouting \
@@ -152,27 +128,15 @@ reloj_ok() {
     awk -v d="$d" -v m="$DERIVA_MAXIMA" 'BEGIN{exit !(d<m)}'
 }
 
-# El reloj del anfitrion no dice nada del de las maquinas. El 16 de agosto de
-# 2026 la maquina atacante iba quince horas atrasada mientras su propio chrony
-# se declaraba sincronizado con un desfase de dos diezmilesimas: su estado
-# interno venia de antes y todavia no habia vuelto a preguntar la hora. El
-# anfitrion estaba en hora y el indicador daba verde.
-#
-# Por eso se compara maquina a maquina contra el anfitrion, y se corrige. Sin
-# esto, los eventos de dos maquinas dejan de poder ordenarse entre si, y la
-# correlacion del sistema de eventos deja de significar nada.
-# Mide el desfase de una maquina contra el anfitrion, en segundos y en valor
-# absoluto. Imprime la cifra, o nada si la maquina no contesta.
+# Desfase de una maquina respecto al anfitrion, en segundos. No imprime nada si la
+# maquina no responde. Se mide cada maquina porque su chrony puede declararse
+# sincronizado con la hora atrasada.
 desfase_maquina() {
     local m="$1" antes despues epoca centro d
-    # La hora del anfitrion se toma antes y despues de preguntar, y se compara
-    # contra el punto medio. Consultar una maquina tarda segundos, y sin esto
-    # esa latencia se contaria como desviacion del reloj.
+    # Se compara con el punto medio para descontar lo que tarda la consulta.
     antes=$(date +%s)
     case "$m" in
-        # En Windows se pide la marca UTC explicita. Las conversiones a
-        # segundos que pasan por la hora local devuelven el huso como
-        # desviacion, y en verano son dos horas de mentira.
+        # En UTC: la hora local anadiria el huso como desfase.
         dc01|ws01) epoca=$(win-exec "$m" '[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()' 2>/dev/null | tr -d '\r' | grep -E '^[0-9]+$' | head -1) ;;
         *)         epoca=$(vm-exec "$m" 'date -u +%s' 2>/dev/null | tr -d '\r' | grep -E '^[0-9]+$' | head -1) ;;
     esac
@@ -193,8 +157,7 @@ relojes_maquinas() {
             continue
         fi
 
-        # El margen absorbe la latencia de la consulta, que en una maquina
-        # Windows por administracion remota pasa de un segundo con facilidad.
+        # Margen de 5 segundos por la latencia de la consulta.
         if (( desfase <= 5 )); then
             verde "  $m: en hora"
             continue
@@ -210,12 +173,7 @@ relojes_maquinas() {
             *)         vm-exec "$m" 'systemctl restart chrony; sleep 6; chronyc -a makestep' >/dev/null 2>&1 ;;
         esac
 
-        # Se vuelve a medir. Antes esta rama anunciaba "resincronizada" con solo
-        # haber lanzado la orden, y el 22 de agosto de 2026 eso oculto cinco dias
-        # y medio de atraso en la maquina atacante: chrony reiniciaba, makestep
-        # devolvia "200 OK" y no habia una sola fuente alcanzable, porque su
-        # unica lista era la publica de Debian y el laboratorio esta aislado. La
-        # orden se ejecuto, la correccion no ocurrio, y el indicador daba ambar.
+        # Se vuelve a medir: chrony responde "200 OK" aunque no tenga fuentes accesibles.
         if ! resto=$(desfase_maquina "$m"); then
             rojo "  $m: iba ${desfase}s desviada y ahora no responde. Sin comprobar"
         elif (( resto <= 5 )); then
@@ -270,15 +228,8 @@ compose() {
     docker compose -f "$LAB_DIR/docker/docker-compose.yml" --profile "$perfil" "$@"
 }
 
-# El sistema de gestion de eventos vive en su propio compose, como el escaner de
-# vulnerabilidades y el servidor de identidades, porque tiene sus certificados y
-# sus credenciales. Solo se levanta con el perfil del centro de operaciones: son
-# tres contenedores y unos cinco gigas, y en los demas perfiles no hace nada.
-#
-# Si no estan los certificados, no se intenta arrancar y se dice por que. Sin
-# ellos el indexador arranca, se queda sin poder abrir su puerto y el manager
-# espera indefinidamente, que es una hora perdida buscando en el sitio
-# equivocado.
+# Wazuh tiene su propio fichero de Compose y solo se arranca con el perfil soc.
+# Sin certificados o sin .env no puede arrancar, y se indica como generarlos.
 eventos() {
     local accion="$1"
     local dir="$LAB_DIR/docker/wazuh"
@@ -303,11 +254,8 @@ eventos() {
             return 0
         fi
 
-        # El envio del archivo al indice hay que volver a activarlo en cada
-        # arranque, porque el punto de entrada de la imagen reescribe la
-        # configuracion del remitente. Sin esto el fichero de archivo crece y el
-        # indice sobre el que se caza no existe, asi que toda consulta de caza
-        # devuelve vacio y ese vacio se lee como que no hay nada que encontrar.
+        # La imagen restaura la configuracion en cada arranque, asi que el archivo de
+        # eventos se activa siempre.
         if bash "$LAB_DIR/soc/activar-archivo-en-el-indice.sh" >/dev/null 2>&1; then
             verde "  archivo de eventos llegando al indice"
         else
@@ -333,9 +281,7 @@ cmd_up() {
     echo "Servicios:"; compose "$perfil" up -d 2>/dev/null && verde "  contenedores del perfil arrancados" || echo "  sin contenedores definidos todavia"
     [[ "$perfil" == "soc" ]] && eventos up
 
-    # Una maquina recien arrancada puede traer la hora mal, y su servicio de
-    # hora tarda en darse cuenta. Se comprueba y se corrige aqui, antes de que
-    # nada quede registrado con una hora que no es.
+    # Una maquina recien arrancada puede tener la hora atrasada.
     echo "Relojes:"
     relojes_maquinas corregir
     cmd_status
@@ -398,20 +344,13 @@ cmd_status() {
         rojo "  no cargado"
     fi
 
-    # El aislamiento solo se puede afirmar si la tabla existe. Sin ella la
-    # consulta falla y el chequeo ingenuo daba verde, que es justo lo contrario
-    # de la realidad: puentes arriba, reenvio activo y ninguna politica.
+    # Sin cortafuegos cargado no se puede afirmar que haya aislamiento.
     echo "Aislamiento:"
     if ! firewall_cargado; then
         rojo "  INDETERMINADO: sin cortafuegos no hay politica que aisle nada"
     elif nft list chain inet lab salida_internet 2>/dev/null | grep -q accept; then
-        # Se dice por donde sale, no solo que sale. Un aviso que no distingue
-        # entre un segmento abierto y los cuatro no sirve para decidir nada.
-        #
-        # Solo cuenta lo que hay entre iifname y oifname. Una regla nombra los
-        # cuatro puentes tambien en su lista de exclusion, asi que buscar br-*
-        # en la linea entera devuelve siempre los cuatro y el aviso queda
-        # inservible justo cuando mas informacion hace falta.
+        # Redes con salida abierta. Se lee solo el tramo entre iifname y oifname, porque
+        # la regla nombra tambien los puentes excluidos.
         abiertos=$(nft list chain inet lab salida_internet 2>/dev/null \
             | sed -n 's/.*iifname \(.*\) oifname.*/\1/p' \
             | grep -o 'br-[a-z]*' | sort -u | tr '\n' ' ')
@@ -427,8 +366,7 @@ cmd_status() {
     else rojo "  deriva ${d}s FUERA DE MARGEN"; fi
     echo "  hora del laboratorio: $(date '+%Y-%m-%d %H:%M:%S %Z')"
 
-    # El del anfitrion no basta. Una maquina puede ir horas desviada con su
-    # propio servicio de hora declarandose sincronizado.
+    # Reloj de cada maquina.
     echo "Relojes de las maquinas:"
     if [[ -z "$(virsh list --name 2>/dev/null | grep -v '^$')" ]]; then
         echo "  ninguna encendida"

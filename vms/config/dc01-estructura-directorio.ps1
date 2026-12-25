@@ -1,16 +1,7 @@
-# Crea la estructura del directorio de corp.cyber.lab.
+# Crea las unidades organizativas, los grupos y los usuarios de corp.cyber.lab.
+# Se puede ejecutar varias veces. Las personas son ficticias.
 #
-# Se ejecuta con:  win-exec dc01 --fichero dc01-estructura-directorio.ps1
-#
-# Es idempotente: comprueba antes de crear, asi que se puede volver a lanzar
-# sobre un dominio a medio montar sin que reviente ni duplique nada.
-#
-# Criterio de diseno: una organizacion pequena pero verosimil. Separar usuarios
-# por departamento y equipos por tipo es lo que permite despues delegar permisos
-# y aplicar directivas distintas, que es de lo que va el minimo privilegio. Un
-# dominio con todo colgando del contenedor por defecto no deja demostrar nada.
-#
-# Todas las personas son ficticias. No corresponden a nadie real.
+# Uso: win-exec dc01 --fichero vms/config/dc01-estructura-directorio.ps1
 
 $ErrorActionPreference = 'Stop'
 Import-Module ActiveDirectory
@@ -18,19 +9,14 @@ Import-Module ActiveDirectory
 $Raiz = (Get-ADDomain).DistinguishedName
 $Clave = ConvertTo-SecureString 'CyberLab.2026' -AsPlainText -Force
 
-# Ojo con devolver valores desde una funcion de PowerShell: todo lo que la
-# funcion escriba en el canal de salida forma parte de lo que devuelve, mensajes
-# incluidos. Por eso esta no devuelve nada y los nombres distinguidos se
-# construyen fuera, donde se ven de un vistazo.
+# No devuelve nada: PowerShell incluiria los mensajes en el valor de retorno.
 function Nueva-OU {
     param([string]$Nombre, [string]$Padre)
     $dn = "OU=$Nombre,$Padre"
     if (Get-ADOrganizationalUnit -Filter "DistinguishedName -eq '$dn'" -ErrorAction SilentlyContinue) {
         Write-Output "  ya existia: $dn"
     } else {
-        # La proteccion contra borrado accidental se deja activa a proposito:
-        # es la configuracion recomendada y obliga a quitarla de forma explicita
-        # antes de borrar una unidad entera.
+        # Protegida contra el borrado accidental, como recomienda Microsoft.
         New-ADOrganizationalUnit -Name $Nombre -Path $Padre -ProtectedFromAccidentalDeletion $true
         Write-Output "  creada: $dn"
     }
@@ -104,9 +90,7 @@ Nuevo-Usuario 'm.leon'   'Marta' 'Leon Ruiz'    'Responsable comercial'      $ou
 
 Write-Output ""
 Write-Output "== Cuenta de servicio =="
-# Una aplicacion que se autentica contra el directorio necesita su propia cuenta
-# con nombre de servicio registrado. Se crea aqui porque forma parte de la
-# estructura, igual que en cualquier dominio con aplicaciones internas.
+# Cuenta de servicio con SPN registrado.
 if (-not (Get-ADUser -Filter "SamAccountName -eq 'svc_informes'" -ErrorAction SilentlyContinue)) {
     New-ADUser -Name 'Servicio de informes' `
                -SamAccountName 'svc_informes' `
@@ -125,9 +109,7 @@ setspn -S "HTTP/informes.corp.cyber.lab" CORP\svc_informes 2>&1 | Out-String
 
 Write-Output ""
 Write-Output "== Delegacion de minimo privilegio =="
-# GG_Sistemas administra los equipos del dominio, pero no es administrador del
-# dominio. La diferencia importa: un tecnico que necesita unir equipos y
-# reiniciarlos no necesita poder crear controladores de dominio.
+# GG_Sistemas entra en el grupo Administradores, no en Administradores del dominio.
 Add-ADGroupMember -Identity 'Administradores' -Members 'GG_Sistemas' -ErrorAction SilentlyContinue
 Write-Output "  GG_Sistemas anadido a Administradores locales del dominio"
 

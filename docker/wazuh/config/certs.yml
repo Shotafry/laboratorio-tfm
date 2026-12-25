@@ -1,22 +1,8 @@
-# Nombres y direcciones para los que se emiten los certificados.
+# Nodos para los que se emiten certificados. La herramienta admite una sola
+# direccion por nodo.
 #
-# UNA SOLA DIRECCION POR NODO, Y NO ES UNA ELECCION
-#
-# La herramienta de emision compara la cantidad de nombres con la cantidad de
-# direcciones y aborta si no coinciden: «Different number of dashboard node
-# names and IPs». Con dos direcciones para un nombre no emite nada.
-#
-# Asi que hay que elegir por quien va a verificar el certificado:
-#
-#   indexer y manager  llevan su nombre de servicio, porque quien les habla es
-#                      Filebeat, y lo hace por nombre y con verificacion
-#                      completa (FILEBEAT_SSL_VERIFICATION_MODE=full). Con la
-#                      direccion en lugar del nombre, el envio de eventos falla
-#                      por nombre que no cuadra.
-#
-#   dashboard          lleva la direccion del segmento, porque a el se llega con
-#                      un navegador escribiendo https://10.10.40.12. Con solo el
-#                      nombre, el navegador avisaria de certificado no valido.
+#   indexer y manager   nombre de servicio, que es el que verifica Filebeat
+#   dashboard           direccion IP, que es la que se abre en el navegador
 nodes:
   indexer:
     - name: wazuh.indexer

@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
-#
-# Despliega Metasploitable2 en la DMZ.
-#
-# Es una imagen de 2012 sobre Ubuntu 8.04, asi que no entiende virtio: su kernel
-# es anterior. Por eso se define con maquina i440fx, disco IDE y tarjeta e1000,
-# que son los que ese sistema sabe manejar.
-#
-# La imagen se distribuye en formato VMware y se convierte a qcow2 con qemu-img.
+# Crea metasploitable2 en la red expuesta a partir de su imagen de VMware.
+# Es un Ubuntu 8.04 sin controladores virtio: usa disco IDE y tarjeta e1000.
 
 set -euo pipefail
 

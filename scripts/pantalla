@@ -1,16 +1,8 @@
 #!/usr/bin/env python3
-"""Saca una foto de la pantalla de una maquina virtual y la deja en PNG.
+"""Guarda en PNG una captura de la pantalla de una maquina virtual.
 
-Sirve para mirar como va una instalacion desatendida sin abrir ninguna consola.
-
-El formato que entrega libvirt depende del dispositivo de video de la maquina:
-unas veces es PNG y otras PPM. Aqui se mira la cabecera y se decide, porque
-suponer uno de los dos falla justo con la maquina que no lo cumple. La
-conversion, cuando hace falta, se hace con zlib y nada mas, que viene con
-Python: no compensa instalar una biblioteca de imagen entera para esto.
-
-Sirve para mirar como va una instalacion, no para producir imagenes finas: lo
-que entrega es lo que hay en la pantalla en ese momento.
+libvirt entrega PNG o PPM segun el dispositivo de video. El PPM se convierte con
+zlib, sin bibliotecas externas.
 
 Uso:
     pantalla ws01
@@ -30,8 +22,7 @@ def leer_ppm_desde(datos: bytes):
     if not datos.startswith(b"P6"):
         sys.exit("la captura no es ni PNG ni PPM binario")
 
-    # La cabecera son tres numeros separados por espacios en blanco, con
-    # comentarios opcionales que empiezan por almohadilla.
+    # Cabecera: tres numeros separados por espacios, con comentarios opcionales.
     campos, posicion = [], 2
     while len(campos) < 3:
         while posicion < len(datos) and datos[posicion:posicion + 1].isspace():
@@ -52,8 +43,7 @@ def escribir_png(ruta: Path, ancho: int, alto: int, rgb: bytes) -> None:
         return (struct.pack(">I", len(cuerpo)) + tipo + cuerpo
                 + struct.pack(">I", zlib.crc32(tipo + cuerpo) & 0xFFFFFFFF))
 
-    # Cada linea va precedida de un byte que indica el filtro aplicado. Cero es
-    # sin filtrar, que basta porque aqui no se busca comprimir al maximo.
+    # Byte de filtro de cada linea: 0, sin filtrar.
     crudo = bytearray()
     for y in range(alto):
         inicio = y * ancho * 3

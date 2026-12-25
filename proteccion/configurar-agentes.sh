@@ -1,33 +1,13 @@
 #!/usr/bin/env bash
-# Configura los agentes que envian eventos al sistema de gestion de eventos.
+# Configura los agentes de Wazuh.
 #
-# DOS AGENTES Y TRES FUENTES
+#   lab-host       anfitrion: registro del cortafuegos y de nginx
+#   linux-victim   servidor Debian: autenticacion, sesiones y sudo
 #
-#   lab-host      el anfitrion del laboratorio. Aporta dos fuentes: el registro
-#                 del nucleo, donde escribe el cortafuegos, y el registro de
-#                 acceso del servidor web de la zona desmilitarizada, que sale
-#                 del contenedor a un directorio de la distro.
-#   linux-victim  una maquina del segmento corporativo. Aporta la fuente de
-#                 sistema: autenticacion, sesiones y uso de sudo.
+# El cortafuegos se lee de journald porque dmesg calcula mal la hora cuando el
+# equipo ha estado suspendido.
 #
-# POR QUE EL CORTAFUEGOS SE LEE DE JOURNALD Y NO DE UN FICHERO
-#
-# La distro no tiene rsyslog, asi que no existe /var/log/kern.log. Pero el
-# motivo de fondo es otro y ya se pago una vez: las marcas de tiempo de dmesg
-# estan CALCULADAS a partir del reloj monotonico, que no avanza mientras el
-# equipo esta suspendido. En este anfitrion, que hiberna entre sesiones, la
-# diferencia llego a dieciseis segundos. Un sistema de correlacion con las horas
-# mal no correlaciona nada.
-#
-# POR QUE EL SERVIDOR WEB NO LLEVA AGENTE DENTRO
-#
-# Meter un agente en el contenedor de nginx obliga a construir una imagen
-# propia, y entonces el sujeto medido en el bastionado de la capa web deja de
-# ser la imagen del fabricante. Sacando el registro a un directorio de la distro
-# lo lee el agente del anfitrion y la imagen se queda como esta.
-#
-# Uso:
-#   configurar-agentes.sh [anfitrion|victima|todo]
+# Uso: configurar-agentes.sh [anfitrion|victima|todo]
 set -euo pipefail
 
 source "$(dirname "$0")/../scripts/sello-es.sh" 2>/dev/null || true
@@ -44,36 +24,14 @@ verde() { printf '\033[32m%s\033[0m\n' "$1"; }
 
 fuentes_anfitrion() {
 cat <<'XML'
-  <!-- Fuente 1: registro del nucleo, donde escribe el cortafuegos.
-       Se lee de journald y no de dmesg, porque dmesg calcula la hora desde el
-       reloj monotonico y este anfitrion hiberna.
-
-       SIN FILTRO, Y COSTO DOS INTENTOS AVERIGUARLO
-
-       El primero puso <filter field="_TRANSPORT">kernel</filter> directamente
-       bajo <localfile>. El agente arranco sin una queja, informo de que estaba
-       vigilando las entradas del diario, y no envio ni un evento del nucleo.
-       Ni un error en su registro: el filtro se acepta y no entrega nada.
-
-       El segundo lo metio dentro de <filters>, que es lo que da a entender la
-       documentacion. Ese si protesta: «Invalid element in the configuration:
-       'filters'», y el recolector de registros se queda sin arrancar.
-
-       De los dos, el que hace dano es el primero. Un componente que rechaza una
-       configuracion lo dice y se arregla en un minuto. Uno que la acepta y deja
-       de entregar deja el panel vacio, y un panel vacio se lee como que no ha
-       pasado nada.
-
-       Asi que se lee el diario entero y el reparto por fuente se hace en el
-       manager, con reglas, que es donde se puede comprobar. -->
+  <!-- Fuente 1: cortafuegos, desde journald. Se lee el diario entero porque los
+       filtros de localfile no entregan los eventos del nucleo. -->
   <localfile>
     <log_format>journald</log_format>
     <location>journald</location>
   </localfile>
 
-  <!-- Fuente 2: registro de acceso del servidor web de la zona desmilitarizada.
-       Formato combinado, que es el que los decodificadores de nginx que trae
-       Wazuh saben descomponer. -->
+  <!-- Fuente 2: registro de nginx, en formato combined. -->
   <localfile>
     <log_format>syslog</log_format>
     <location>/var/log/cyber-lab/nginx/access.log</location>
@@ -87,9 +45,7 @@ XML
 
 fuentes_victima() {
 cat <<'XML'
-  <!-- Fuente 3: sistema. Autenticacion, sesiones y uso de sudo.
-       Debian 13 sin rsyslog deja todo en journald, asi que se lee de ahi y no
-       de /var/log/auth.log, que no existe. -->
+  <!-- Fuente 3: autenticacion, sesiones y sudo, desde journald. -->
   <localfile>
     <log_format>journald</log_format>
     <location>journald</location>
@@ -99,9 +55,8 @@ XML
 
 # --- utilidades -----------------------------------------------------------
 
-# Mete los bloques justo antes del cierre de la configuracion, y quita los que
-# hubiera puesto una ejecucion anterior. Sin lo segundo, cada pasada duplica las
-# fuentes y el manager cuenta cada evento dos veces.
+# Inserta las fuentes al final de la configuracion y retira las anteriores para
+# no duplicarlas.
 inyectar() {
     local fichero="$1" bloques="$2"
     python3 - "$fichero" <<PY
@@ -142,8 +97,7 @@ anfitrion() {
     [ -f /var/ossec/etc/ossec.conf ] || { rojo "El agente no esta instalado en la distro"; return 1; }
 
     mkdir -p "$REGISTRO_NGINX"
-    # nginx corre como root dentro de su contenedor, asi que el directorio tiene
-    # que dejarle escribir. El agente solo lee.
+    # nginx escribe en el directorio y el agente solo lo lee.
     chmod 755 "$REGISTRO_NGINX"
 
     apuntar_al_manager /var/ossec/etc/ossec.conf
@@ -163,9 +117,7 @@ anfitrion() {
 
 # --- maquina victima ------------------------------------------------------
 
-# La maquina no tiene salida a Internet, asi que el paquete se le pasa por HTTP
-# desde la distro. Es la misma via que se uso para llevar el auditor de
-# bastionado: base64 a traves del agente de QEMU trunca sin avisar.
+# La maquina no tiene Internet: el paquete se descarga por HTTP desde el anfitrion.
 victima() {
     echo "--- agente de linux-victim"
     local IP=10.10.30.20
@@ -181,8 +133,7 @@ victima() {
 
     vm-exec linux-victim "curl -sfL -o /tmp/wazuh-agent.deb http://10.10.30.1:$PUERTO/$(basename "$DEB") && ls -la /tmp/wazuh-agent.deb" | sed 's/^/    /'
 
-    # Se comprueba el tamano antes de instalar. Una descarga truncada instala un
-    # paquete roto y el fallo aparece mucho despues, al arrancar el servicio.
+    # Una descarga incompleta instalaria un paquete roto.
     local ESPERADO REAL
     ESPERADO=$(stat -c%s "$DEB")
     REAL=$(vm-exec linux-victim "stat -c%s /tmp/wazuh-agent.deb" | tr -dc '0-9')
@@ -195,9 +146,7 @@ victima() {
 
     vm-exec linux-victim "WAZUH_MANAGER=$MANAGER WAZUH_AGENT_NAME=linux-victim dpkg -i /tmp/wazuh-agent.deb 2>&1 | tail -3" | sed 's/^/    /'
 
-    # Las fuentes se escriben con un guion dentro de la maquina, porque vm-exec
-    # pasa por el agente de QEMU y ahi los saltos de linea de un XML largo se
-    # complican. Se manda en base64 y se compara el resumen al llegar.
+    # El XML se envia en base64 y se compara el hash al llegar.
     local TMP
     TMP=$(mktemp)
     fuentes_victima > "$TMP"

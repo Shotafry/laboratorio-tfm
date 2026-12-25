@@ -1,20 +1,14 @@
-# Consola web para una maquina virtual del laboratorio.
+# Consola de una maquina virtual en el navegador. El nombre de la instancia es el
+# puerto VNC, y el puerto web es ese mas mil:
 #
-# Publica por HTTP la consola VNC de una maquina, de modo que se puede ver y
-# trabajar en ella desde el navegador. Es lo que permite seguir la instalacion de
-# los sistemas y operarlas a mano cuando aun no tienen red,
-# sin instalar ningun cliente.
+#   systemctl start novnc@5910     http://localhost:6910/vnc.html
 #
-# El nombre de la instancia es el puerto VNC de la maquina. El puerto web es
-# ese mismo mas mil.
-#
-#     systemctl start novnc@5910     ->  http://localhost:6910/vnc.html
-#
-# Puertos VNC asignados:
-#     5910  kali-attacker
-#     5920  linux-victim
-#     5930  dc01
-#     5940  ws01
+# Puertos VNC:
+#   5910  kali-attacker
+#   5920  linux-victim
+#   5930  dc01
+#   5931  ws01
+#   5950  metasploitable2
 
 [Unit]
 Description=Consola web noVNC para el puerto VNC %i

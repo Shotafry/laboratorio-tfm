@@ -1,7 +1,4 @@
-<!-- Segmento de monitorizacion. Recibe telemetria de todos los segmentos y puede
-     escanearlos, pero ningun segmento puede iniciar conexiones hacia el salvo en
-     los puertos del agente y de syslog. Asi la capacidad de deteccion sobrevive
-     al compromiso del resto del laboratorio. -->
+<!-- Red de vigilancia. Recibe eventos de las demas y puede conectarse a todas. -->
 <network>
   <name>lab-soc</name>
   <forward mode='open'/>

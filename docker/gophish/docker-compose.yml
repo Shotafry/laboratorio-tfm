@@ -1,44 +1,11 @@
-# Simulacion de phishing del laboratorio, con su propio sumidero de correo.
+# Simulacion de phishing.
 #
-# DOS PIEZAS Y NINGUNA SALE DEL LABORATORIO
+#   gophish   crea la campana, envia los correos y recoge los resultados
+#   mailpit   recibe todo el correo sin entregarlo fuera del laboratorio
 #
-# gophish  monta la campana, envia y cuenta lo que pasa
-# mailpit  recoge TODO el correo y no lo entrega a nadie
-#
-# Mailpit no es un adorno de comodidad, es la condicion para que esto se pueda
-# hacer. Un servidor de correo de verdad sacaria mensajes de suplantacion del
-# laboratorio hacia buzones reales, y eso no se hace ni con destinatarios
-# inventados: el envio pasa por infraestructura de terceros. Con el sumidero, el
-# correo se entrega dentro del segmento y muere ahi.
-#
-# Los destinatarios son cuentas ficticias del dominio del laboratorio y no
-# corresponden a ninguna persona.
-#
-# El senuelo NO imita a ninguna organizacion real. Es un aviso interno de la
-# organizacion ficticia del laboratorio, y eso es deliberado: una plantilla que
-# copie la imagen de una empresa que existe es utilizable fuera de aqui.
-#
-# LA CONFIGURACION VA POR VARIABLES DE ENTORNO, Y NO POR FICHERO
-#
-# Costo tres intentos y merece quedar escrito, porque el sintoma no decia nada:
-# "waiting for database to be up" repetido indefinidamente.
-#
-#   1. Volumen sobre /opt/gophish/db. Ese directorio trae las migraciones dentro
-#      de la imagen y el volumen las tapaba.
-#   2. Volumen en /datos con db_path apuntando ahi. Un volumen nuevo lo crea
-#      Docker como root, y Gophish corre como el usuario `app`.
-#   3. Fichero config.json montado de solo lectura, con db_path en "db/gophish.db".
-#      Dos fallos a la vez: ese directorio es de root, y el guion de arranque de
-#      la imagen ESCRIBE en config.json con jq, asi que montarlo de solo lectura
-#      rompe la configuracion entera.
-#
-# La imagen esta pensada para configurarse por entorno, y su db_path por defecto
-# es "gophish.db" en el directorio de trabajo, que si pertenece a `app`. Usarla
-# como esta pensada resuelve las tres cosas.
-#
-# No hay volumen, y tampoco hace falta. La campana entera la construye
-# la campana se monta contra la interfaz de programacion de la herramienta, asi que
-# se reconstruye en un minuto, y las estadisticas se exportan aparte.
+# Los destinatarios y la organizacion son ficticios. Gophish se configura con
+# variables de entorno: la imagen reescribe su config.json al arrancar, asi que
+# no se puede montar como fichero de solo lectura.
 
 name: lab-phishing
 
@@ -57,19 +24,12 @@ services:
         ipv4_address: 10.10.40.40
 
   gophish:
-    # Etiqueta 0.12.1 y no v0.12.1: el primer intento uso el prefijo v y esa
-    # imagen no existe. Es la version publicada mas reciente, de noviembre de
-    # 2022, porque el proyecto no ha publicado desde entonces.
-    #
-    # Fijada por digest, igual que el resto (remediacion de P-6).
+    # Ultima version publicada (2022). La etiqueta no lleva el prefijo "v".
     image: gophish/gophish:0.12.1@sha256:8a57cd171999dcd1fa33f346d6898440913ae14be114ffc850cc678354672d29
     container_name: gophish
     restart: unless-stopped
     environment:
-      # Sin TLS en la administracion. La imagen la trae con TLS activado y
-      # apuntando a un certificado que no existe, asi que sin esto el servidor
-      # de administracion no arranca. El servicio vive en el segmento aislado
-      # del centro de operaciones.
+      # Administracion sin TLS: la imagen lo activa con un certificado que no existe.
       ADMIN_LISTEN_URL: "0.0.0.0:3333"
       ADMIN_USE_TLS: "false"
       PHISH_LISTEN_URL: "0.0.0.0:8080"

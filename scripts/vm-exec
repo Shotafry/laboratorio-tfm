@@ -1,14 +1,7 @@
 #!/usr/bin/env bash
+# Ejecuta una orden en una maquina Linux con el agente de QEMU, sin usar la red.
 #
-# Ejecuta una orden dentro de una maquina virtual a traves del agente de QEMU.
-#
-# Sirve para aprovisionar maquinas que todavia no tienen red, o que la tienen
-# rota, sin depender de SSH ni de teclear en la consola grafica. El agente habla
-# por un canal virtio con el hipervisor, asi que funciona aunque la maquina este
-# aislada por completo.
-#
-#     vm-exec kali-attacker "ip -4 addr show"
-#     vm-exec linux-victim "systemctl status ssh"
+#   vm-exec kali-attacker "ip -4 addr show"
 
 set -euo pipefail
 

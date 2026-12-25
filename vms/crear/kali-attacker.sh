@@ -1,29 +1,15 @@
 #!/usr/bin/env bash
+# Crea kali-attacker, la maquina atacante.
+# La instalacion es desatendida, con preseed servido por HTTP. La consola VNC
+# queda en el puerto 5910.
 #
-# Crea la maquina atacante del laboratorio.
-#
-# Instalacion desatendida mediante preseed servido por HTTP desde el host, de
-# modo que la maquina se puede rehacer identica en cualquier momento. La consola
-# grafica queda expuesta por VNC en el puerto 5910 para poder seguir
-# la instalacion desde el navegador sin instalar ningun cliente.
-#
-# El kernel y el initrd se indican a mano porque el autodetector de virt-install
-# no reconoce el arbol de instalacion de Kali y falla con "Could not find an
-# installable distribution", aunque la ISO si trae install.amd/vmlinuz.
+# El kernel y el initrd se indican a mano porque virt-install no reconoce la
+# imagen de Kali.
 
 set -euo pipefail
 
 NOMBRE="kali-attacker"
-# LAS IMAGENES SE BUSCAN EN EL ALMACEN DEL LABORATORIO
-#
-# Antes apuntaban a la carpeta de descargas de un equipo concreto, y eso rompia
-# la reconstruccion en cualquier otro sitio. Peor: el 15 de agosto de 2026 un
-# `virsh undefine --remove-all-storage` se llevo por delante dos ISO que estaban
-# montadas como lector, y eran descargas del usuario y no del laboratorio.
-#
-# Desde entonces las imagenes viven en /var/lib/libvirt/isos marcadas como
-# inmutables, y se traen con `iso-al-laboratorio`. Si falta alguna, el guion lo
-# dice y para, en lugar de arrancar una maquina sin instalador.
+# Las imagenes se leen del almacen del laboratorio. Se copian con iso-al-laboratorio.
 ALMACEN=/var/lib/libvirt/isos
 ISO="$ALMACEN/kali-linux-2025.2-installer-amd64.iso"
 DISCO="/var/lib/libvirt/images/${NOMBRE}.qcow2"
@@ -36,8 +22,7 @@ curl -sf -o /dev/null "http://10.10.10.1:8000/${NOMBRE}.cfg" \
 
 if virsh dominfo "$NOMBRE" >/dev/null 2>&1; then
     echo "La maquina $NOMBRE ya existe. Para rehacerla:"
-    # Nunca con --remove-all-storage: libvirt borra todo el almacenamiento
-    # del dominio, incluidas las ISO montadas como lector de solo lectura.
+    # No usar --remove-all-storage: borra tambien las ISO montadas.
     echo "  virsh destroy $NOMBRE; virsh undefine $NOMBRE"
     echo "  rm -f $DISCO"
     exit 1

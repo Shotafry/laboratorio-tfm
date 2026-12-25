@@ -1,41 +1,17 @@
-# Sistema de gestion de eventos del laboratorio: Wazuh 4.14.7, en un solo nodo.
+# Wazuh 4.14.7 en un solo nodo.
 #
-# Tres piezas y cada una hace una cosa:
+#   wazuh.indexer     almacena e indexa los eventos (OpenSearch)
+#   wazuh.manager     recibe los eventos de los agentes y aplica las reglas
+#   wazuh.dashboard   interfaz web
 #
-#   wazuh.indexer     guarda los eventos y los indexa. Es un OpenSearch
-#   wazuh.manager     recibe de los agentes, aplica reglas y decide que es alerta
-#   wazuh.dashboard   la interfaz de consulta
+# Diferencias con el despliegue oficial:
+#   - direcciones fijas en la red de vigilancia
+#   - ningun puerto publicado en el anfitrion
+#   - credenciales propias en .env (proteccion/credenciales-wazuh.sh)
+#   - 2 GB de memoria para Java en el indexador
+#   - imagenes fijadas por digest
 #
-# QUE CAMBIA RESPECTO DEL DESPLIEGUE DE REFERENCIA, Y POR QUE
-#
-# 1. Direcciones fijas en el segmento del centro de operaciones, como el resto
-#    de los servicios del laboratorio. El manager en 10.10.40.11 es la direccion
-#    que los agentes llevan escrita en su configuracion, asi que no puede
-#    cambiar entre arranques.
-#
-# 2. Ningun puerto publicado en el anfitrion. El despliegue de referencia
-#    publica el 443, el 9200 y el 1514. Aqui el servicio se alcanza desde dentro
-#    del segmento, que es donde estan los agentes y desde donde se captura. Un
-#    puerto publicado en el anfitrion es una via que se salta el cortafuegos del
-#    laboratorio, y el aislamiento es el estado por defecto de este trabajo.
-#
-# 3. Credenciales propias, de .env, que no se versiona. Las de referencia
-#    (admin/SecretPassword y kibanaserver/kibanaserver) estan publicadas en la
-#    documentacion del producto. Se generan con proteccion/credenciales-wazuh.sh,
-#    que calcula el resumen bcrypt con la herramienta de la propia imagen.
-#
-# 4. Monton de Java limitado a 2 GB en el indexador. Es la mitigacion que el
-#    diseno del laboratorio ya preveia: sin limite, OpenSearch reclama la mitad
-#    de la memoria de la maquina y no queda sitio para las maquinas virtuales.
-#
-# 5. Imagenes fijadas por digest (remediacion de P-6).
-#
-# LOS CERTIFICADOS SE GENERAN ANTES Y NO ESTAN AQUI
-#
-# El indexador exige TLS entre sus componentes y no arranca sin certificados.
-# Los emite generar-certificados.yml, que hay que ejecutar una vez antes del
-# primer arranque, y quedan en config/wazuh_indexer_ssl_certs, ignorado por git:
-# son claves privadas.
+# Requiere los certificados de generar-certificados.yml.
 
 name: lab-eventos
 
@@ -61,14 +37,9 @@ services:
       - ./config/wazuh_indexer/wazuh.indexer.yml:/usr/share/wazuh-indexer/config/opensearch.yml
       - ./config/wazuh_indexer/internal_users.yml:/usr/share/wazuh-indexer/config/opensearch-security/internal_users.yml
     healthcheck:
-      # Se pregunta por el estado del cluster y no por el puerto. El puerto
-      # responde mucho antes de que el complemento de seguridad haya
-      # inicializado su indice, y hasta entonces cualquier consulta falla.
-      # Arrancar el manager en esa ventana lo deja sin poder escribir.
-      #
-      # La comprobacion va con el certificado de administracion, que ya esta
-      # montado, en lugar de con usuario y contrasena. Asi la credencial no
-      # tiene que entrar en el entorno del contenedor solo para esto.
+      # Se consulta el estado del cluster porque el puerto responde antes de que el
+      # complemento de seguridad este listo. Se usa el certificado de administracion
+      # para no pasar la contrasena por el entorno.
       test: ["CMD-SHELL", "curl -sk --cert /usr/share/wazuh-indexer/config/certs/admin.pem --key /usr/share/wazuh-indexer/config/certs/admin-key.pem https://localhost:9200/_cluster/health | grep -q '\"status\"'"]
       interval: 15s
       timeout: 10s
@@ -112,9 +83,8 @@ services:
       - ./config/wazuh_indexer_ssl_certs/wazuh.manager.pem:/etc/ssl/filebeat.pem
       - ./config/wazuh_indexer_ssl_certs/wazuh.manager-key.pem:/etc/ssl/filebeat.key
       - ./config/wazuh_cluster/wazuh_manager.conf:/wazuh-config-mount/etc/ossec.conf
-      # Reglas propias del laboratorio. Se montan fichero a fichero y no como
-      # directorio, porque el manager carga lo que su configuracion enumera y un
-      # directorio entero montado encima taparia el catalogo que trae la imagen.
+      # Reglas propias. Se monta el fichero y no el directorio para conservar las
+      # reglas de la imagen.
       - ./config/reglas/local_rules.xml:/var/ossec/etc/rules/local_rules.xml
       #
       # No hay decodificador propio montado, y es una decision. El de iptables
@@ -146,17 +116,8 @@ services:
       - ./config/wazuh_indexer_ssl_certs/wazuh.dashboard-key.pem:/usr/share/wazuh-dashboard/certs/wazuh-dashboard-key.pem
       - ./config/wazuh_indexer_ssl_certs/root-ca.pem:/usr/share/wazuh-dashboard/certs/root-ca.pem
       - ./config/wazuh_dashboard/opensearch_dashboards.yml:/usr/share/wazuh-dashboard/config/opensearch_dashboards.yml
-      # El wazuh.yml del despliegue de referencia NO se monta, y es a proposito.
-      #
-      # El guion de arranque de la imagen anade a ese fichero el bloque con la
-      # direccion de la API y su contrasena, tomandola del entorno, y solo lo
-      # anade si no encuentra ya el identificador dentro. Montando el fichero de
-      # referencia pasan las dos cosas malas: su contrasena publicada gana,
-      # porque el bloque ya esta; y si se quitara el bloque, el guion escribiria
-      # la contrasena de verdad dentro de un fichero del repositorio.
-      #
-      # Sin montarlo, el volumen recibe el wazuh.yml que trae la imagen, con el
-      # bloque comentado, y la credencial se queda dentro del volumen.
+      # wazuh.yml no se monta: la imagen escribe en el la contrasena de la API al
+      # arrancar, y quedaria guardada en el repositorio.
       - wazuh-dashboard-config:/usr/share/wazuh-dashboard/data/wazuh/config
       - wazuh-dashboard-custom:/usr/share/wazuh-dashboard/plugins/wazuh/public/assets/custom
     depends_on:

@@ -1,46 +1,8 @@
-<!-- Aquí van tus reglas de detección.
-
-     Este fichero llega vacío a propósito. El laboratorio trae la recogida de
-     eventos montada y funcionando, y la regla la escribes tú: es el ejercicio,
-     y viene explicado en EJERCICIOS.md.
-
-     DÓNDE ESTÁ MONTADO
-
-     El fichero se monta uno a uno dentro del gestor de eventos y no como
-     directorio. Montar el directorio entero taparía el catálogo de reglas que
-     trae la imagen, y entonces dejaría de detectarse todo lo demás.
-
-     QUÉ NÚMEROS PUEDES USAR
-
-     El rango de 100000 en adelante está reservado para reglas locales. Por
-     debajo de eso vive el catálogo del producto y colisionarías con él.
-
-     CÓMO SABER QUE TU REGLA FUNCIONA
-
-     No basta con que el gestor arranque sin quejarse. Una regla que nunca
-     dispara y una fuente que no entrega eventos se ven igual desde el panel,
-     que es vacío en los dos casos.
-
-     Para distinguirlas, enciende el archivo de todo lo que llega con
-     soc/activar-archivo-en-el-indice.sh y mira qué eventos hay de verdad antes
-     de tocar la regla. Si el evento no está, el problema no es tu regla.
-
-     Y después provoca el caso que la regla dice detectar, y comprueba que la
-     alerta aparece con sus campos resueltos. Una alerta que salta sin origen ni
-     destino es indistinguible de una buena si solo miras el recuento.
-
-     UN AVISO SOBRE LOS DECODIFICADORES PROPIOS
-
-     Antes de escribir uno, comprueba si el catálogo del producto ya entiende tu
-     línea. Suele entenderla. Y si escribes uno, pruébalo con una línea real y
-     no con una que hayas escrito tú: los eventos llegan con la cabecera del
-     sistema delante, y con esa cabecera el decodificador del producto gana
-     antes de que el tuyo llegue a mirar.
--->
+<!-- Reglas propias de Wazuh. Los identificadores empiezan en 100000.
+     La guía está en docs/ejercicios.md, apartado Detección y respuesta. -->
 <group name="local,">
 
-  <!-- Ejemplo de la forma que tiene una regla. Está comentado a propósito: no
-       detecta nada y no pretende hacerlo, solo enseña dónde va cada cosa.
+  <!-- Ejemplo:
 
   <rule id="100001" level="10">
     <if_sid>OTRA_REGLA_QUE_YA_EXISTE</if_sid>

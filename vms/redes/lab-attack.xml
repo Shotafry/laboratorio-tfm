@@ -1,6 +1,4 @@
-<!-- Segmento del atacante. forward mode='open' hace que libvirt cree el puente
-     pero no anada ninguna regla de cortafuegos por su cuenta: el filtrado es
-     nuestro, en nftables, y por tanto auditable y versionado. -->
+<!-- Red del atacante. Con forward mode="open", libvirt no anade reglas de cortafuegos. -->
 <network>
   <name>lab-attack</name>
   <forward mode='open'/>

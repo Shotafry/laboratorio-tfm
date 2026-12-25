@@ -1,23 +1,8 @@
 #!/usr/bin/env bash
-# Emite la autoridad de certificacion del laboratorio y el certificado del
-# servidor web de la DMZ.
+# Emite la autoridad de certificacion del laboratorio y el certificado de nginx.
+# Los ficheros quedan en /var/lib/cyber-lab/certs, fuera del repositorio.
 #
-# POR QUE UNA AUTORIDAD PROPIA Y NO UN AUTOFIRMADO
-#
-# Un certificado autofirmado no tiene cadena, y la prueba de TLS lo reporta como
-# un unico problema que tapa todo lo demas. Con una autoridad propia hay cadena
-# de verdad, el analisis mide lo que interesa (protocolos, cifrados, curvas) y el
-# unico aviso pendiente es que la autoridad no esta en el almacen publico, que es
-# exactamente la situacion de cualquier certificado interno.
-#
-# DONDE VIVEN LAS CLAVES
-#
-# En /var/lib/cyber-lab/certs, DENTRO de la distro y FUERA del repositorio. Una
-# clave privada en git es lo que la etapa de secretos existe para encontrar, y
-# no tiene sentido ponerla a mano para luego buscarla.
-#
-# Uso:
-#   emitir-certificados.sh [dias]
+# Uso: emitir-certificados.sh [dias]
 set -euo pipefail
 
 DIAS="${1:-825}"          # 825 dias es el maximo que aceptan los navegadores
@@ -56,9 +41,7 @@ echo "Emitiendo el certificado de $NOMBRE"
 openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out servidor.key 2>/dev/null
 chmod 644 servidor.key    # lo lee nginx dentro del contenedor, con otro uid
 
-# El nombre alternativo lleva el nombre y la direccion, porque en el laboratorio
-# se accede por las dos y un certificado sin la direccion en el SAN da un aviso
-# que no tiene que ver con lo que se esta midiendo.
+# El SAN incluye el nombre y la IP porque se accede por los dos.
 openssl req -new -key servidor.key -out servidor.csr \
     -subj "/C=ES/O=Laboratorio/CN=$NOMBRE" 2>/dev/null
 
@@ -72,11 +55,10 @@ EXT
 openssl x509 -req -in servidor.csr -CA ca.crt -CAkey ca.key -CAcreateserial \
     -out servidor.crt -days "$DIAS" -sha256 -extfile servidor.ext 2>/dev/null
 
-# La cadena que sirve nginx: primero el del servidor, despues el de la autoridad.
+# Cadena para nginx: servidor y autoridad.
 cat servidor.crt ca.crt > cadena.crt
 
-# Parametros de Diffie-Hellman propios. Sin ellos nginx usa los del grupo por
-# defecto, y la prueba de TLS lo marca como reutilizacion de parametros comunes.
+# Parametros Diffie-Hellman propios.
 if [ ! -f dhparam.pem ]; then
     echo "Generando parametros Diffie-Hellman de 2048 bits, esto tarda"
     openssl dhparam -out dhparam.pem 2048 2>/dev/null
