@@ -2,7 +2,7 @@
 
 # Laboratorio TFM
 
-Entorno de prácticas de ciberseguridad que monté para mi trabajo de fin de máster. Despliega cinco máquinas virtuales y varios servicios en contenedor sobre WSL2, repartidos en cuatro redes aisladas por un cortafuegos. Sirve para practicar reconocimiento, explotación, bastionado, detección, respuesta y análisis forense en un solo equipo.
+Entorno de prácticas de ciberseguridad que monté para mi trabajo de fin del Máster de Ciberseguridad, avalado por la UCAM (Universidad Católica de Murcia). Despliega cinco máquinas virtuales y varios servicios en contenedor sobre WSL2, repartidos en cuatro redes aisladas por un cortafuegos. Sirve para practicar reconocimiento, explotación, bastionado, detección, respuesta y análisis forense en un solo equipo.
 
 ## Arquitectura
 
